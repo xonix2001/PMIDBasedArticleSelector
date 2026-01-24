@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}配置管理{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-md-8 offset-md-2">
+            <div class="card">
+                <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                    <h4 class="mb-0"><i class="bi bi-gear"></i> API配置管理</h4>
+                    {% if user_id %}
+                    <small class="badge bg-light text-dark">用户: {{ user_id }}</small>
+                    {% endif %}
+                </div>
+                <div class="card-body">
+                    <!-- 配置状态显示 -->
+                    <div id="configStatus"></div>
+                    
+                    <form id="configForm">
+                        <div class="mb-3">
+                            <label class="form-label">PubMed Email</label>
+                            <input type="email" class="form-control" name="email" 
+                                   value="{{ config.get('email', '') }}" required>
+                            <small class="form-text text-muted">用于PubMed API访问的邮箱地址</small>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="form-label">PubMed API Key</label>
+                            <input type="text" class="form-control" name="pubmed_api_key" 
+                                   value="{{ config.get('pubmed_api_key', '') }}" required>
+                            <small class="form-text text-muted">
+                                从 <a href="https://www.ncbi.nlm.nih.gov/account/settings/" target="_blank">NCBI账户设置</a> 获取
+                            </small>
+                        </div>
+                        
+                        <hr>
+                        
+                        <div class="mb-3">
+                            <label class="form-label">翻译API Base URL</label>
+                            <input type="text" class="form-control" name="translator_api_base" 
+                                   value="{{ config.get('translator_api_base', '') }}">
+                            <small class="form-text text-muted">OpenAI兼容的API地址</small>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="form-label">翻译API Key</label>
+                            <input type="text" class="form-control" name="translator_api_key" 
+                                   value="{{ config.get('translator_api_key', '') }}">
+                            <small class="form-text text-muted">
+                                可从 <a href="https://api.chatanywhere.tech/#/shop" target="_blank">ChatAnywhere</a> 购买
+                            </small>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="form-label">翻译模型</label>
+                            <input type="text" class="form-control" name="translator_model" 
+                                   value="{{ config.get('translator_model', 'gpt-4o-mini') }}">
+                            <small class="form-text text-muted">默认: gpt-4o-mini</small>
+                        </div>
+                        
+                        <div class="d-grid gap-2">
+                            <button type="submit" class="btn btn-primary btn-lg">
+                                <i class="bi bi-save"></i> 保存配置 (会话级)
+                            </button>
+                            <small class="text-muted text-center">
+                                <i class="bi bi-info-circle"></i> 
+                                配置仅在当前浏览器会话中有效，关闭浏览器后需重新配置
+                            </small>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('configForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    
+    const formData = new FormData(this);
+    
+    fetch('/config', {
+        method: 'POST',
+        body: formData
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            showAlert('success', data.message);
+        } else {
+            showAlert('danger', data.message);
+        }
+    })
+    .catch(error => {
+        showAlert('danger', '保存失败: ' + error);
+    });
+});
+
+function showAlert(type, message) {
+    const alertDiv = document.createElement('div');
+    alertDiv.className = `alert alert-${type} alert-dismissible fade show`;
+    alertDiv.innerHTML = `
+        ${message}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    `;
+    document.querySelector('.card-body').insertBefore(alertDiv, document.getElementById('configForm'));
+    
+    setTimeout(() => alertDiv.remove(), 3000);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,720 @@
+{% extends "base.html" %}
+
+{% block title %}工作台 - PMIDBasedArticleSelector{% endblock %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <h2><i class="bi bi-speedometer2"></i> 工作台</h2>
+        <p class="text-muted">上传文件并处理您的文献数据</p>
+    </div>
+</div>
+
+<!-- 用户状态卡片 -->
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title"><i class="bi bi-person-circle"></i> 用户信息</h5>
+                <div id="userInfo">
+                    <div class="spinner-border spinner-border-sm" role="status">
+                        <span class="visually-hidden">加载中...</span>
+                    </div>
+                    <span class="ms-2">加载用户信息...</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-body">
+                <h5 class="card-title"><i class="bi bi-gear"></i> 配置状态</h5>
+                <div id="configStatus">
+                    <div class="spinner-border spinner-border-sm" role="status">
+                        <span class="visually-hidden">加载中...</span>
+                    </div>
+                    <span class="ms-2">检查配置状态...</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 文件上传区域 -->
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-cloud-upload"></i> 文件上传</h5>
+            </div>
+            <div class="card-body">
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-icon">
+                        <i class="bi bi-cloud-upload"></i>
+                    </div>
+                    <h5>拖拽文件到此处或点击上传</h5>
+                    <p class="text-muted">支持 .txt 和 .xlsx 文件，最大 50MB</p>
+                    <input type="file" id="fileInput" class="d-none" accept=".txt,.xlsx,.xls">
+                </div>
+                
+                <!-- 已上传文件显示 -->
+                <div id="uploadedFileDisplay" style="display: none;" class="mt-3"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 处理选项 -->
+<div class="row mb-4">
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-info-circle"></i> 基础信息处理</h5>
+            </div>
+            <div class="card-body">
+                <p class="card-text">从PubMed获取文献的基础信息，包括标题、年份、期刊、引用次数等。</p>
+                <div class="mb-3">
+                    <label class="form-label">输入文件类型</label>
+                    <select class="form-select" id="basicFileType">
+                        <option value="pmid">PMID列表 (.txt)</option>
+                    </select>
+                </div>
+                <button class="btn btn-primary" id="processBasicBtn" disabled>
+                    <i class="bi bi-play-circle"></i> 开始处理
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-translate"></i> 扩展信息处理</h5>
+            </div>
+            <div class="card-body">
+                <p class="card-text">获取完整信息包括摘要、中文翻译、详细引用数据等，生成带超链接的Excel文件。</p>
+                <div class="mb-3">
+                    <label class="form-label">输入文件类型</label>
+                    <select class="form-select" id="extendedFileType">
+                        <option value="pmid">PMID列表 (.txt)</option>
+                    </select>
+                </div>
+                <div class="alert alert-info alert-sm">
+                    <i class="bi bi-info-circle"></i>
+                    <small>需要配置翻译API，处理时间较长</small>
+                </div>
+                <button class="btn btn-warning" id="processExtendedBtn" disabled>
+                    <i class="bi bi-stars"></i> 扩展处理
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-4">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-funnel"></i> 文献筛选</h5>
+            </div>
+            <div class="card-body">
+                <p class="card-text">根据引用次数和期刊质量筛选高质量文献。</p>
+                <div class="mb-3">
+                    <label class="form-label">输入文件类型</label>
+                    <select class="form-select" id="filterFileType">
+                        <option value="excel">基础信息Excel文件 (.xlsx)</option>
+                    </select>
+                </div>
+                
+                <!-- 筛选选项 -->
+                <div class="mb-3">
+                    <label class="form-label">筛选方式</label>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="filterByCitation" checked>
+                        <label class="form-check-label" for="filterByCitation">
+                            按引用次数筛选
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="filterByJournal">
+                        <label class="form-check-label" for="filterByJournal">
+                            按期刊筛选
+                        </label>
+                    </div>
+                </div>
+                
+                <div class="mb-3" id="citationOptions">
+                    <label class="form-label">引用次数百分比</label>
+                    <input type="number" class="form-control" id="citationPercentage" value="10" min="1" max="100">
+                    <small class="form-text text-muted">保留引用次数超过总引用数该百分比的文献</small>
+                </div>
+                
+                <div class="mb-3" id="journalOptions" style="display: none;">
+                    <label class="form-label">目标期刊 (用分号分隔)</label>
+                    <input type="text" class="form-control" id="interestedJournals" placeholder="Nature;Science;Cell">
+                </div>
+                
+                <button class="btn btn-success" id="processFilterBtn" disabled>
+                    <i class="bi bi-funnel"></i> 开始筛选
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 任务进度 -->
+<div class="row mb-4" id="taskProgressSection" style="display: none;">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-hourglass-split"></i> 处理进度</h5>
+            </div>
+            <div class="card-body">
+                <div class="progress mb-3" style="height: 25px;">
+                    <div class="progress-bar" id="taskProgress" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
+                </div>
+                <p id="taskStatus" class="mb-0">等待开始...</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 结果下载 -->
+<div class="row" id="resultSection" style="display: none;">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-download"></i> 处理结果</h5>
+            </div>
+            <div class="card-body" id="resultContent">
+                <!-- 结果内容将在这里显示 -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// 页面加载完成后初始化
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('Dashboard页面加载完成');
+    
+    // 初始化文件上传
+    setupFileUpload('uploadArea', 'fileInput', 'pmid');
+    
+    // 绑定事件
+    bindDashboardEvents();
+    
+    // 加载用户信息
+    loadUserInfo();
+});
+
+function bindDashboardEvents() {
+    console.log('绑定Dashboard事件');
+    
+    // 筛选方式切换
+    const filterByCitation = document.getElementById('filterByCitation');
+    const filterByJournal = document.getElementById('filterByJournal');
+    
+    if (filterByCitation) {
+        filterByCitation.addEventListener('change', toggleFilterOptions);
+        console.log('绑定引用筛选复选框事件');
+    }
+    if (filterByJournal) {
+        filterByJournal.addEventListener('change', toggleFilterOptions);
+        console.log('绑定期刊筛选复选框事件');
+    }
+    
+    // 处理按钮
+    const processBasicBtn = document.getElementById('processBasicBtn');
+    const processFilterBtn = document.getElementById('processFilterBtn');
+    const processExtendedBtn = document.getElementById('processExtendedBtn');
+    
+    if (processBasicBtn) {
+        processBasicBtn.addEventListener('click', function(e) {
+            console.log('基础处理按钮被点击');
+            e.preventDefault();
+            startBasicProcessing();
+        });
+        console.log('绑定基础处理按钮事件');
+    } else {
+        console.error('未找到基础处理按钮');
+    }
+    
+    if (processFilterBtn) {
+        processFilterBtn.addEventListener('click', function(e) {
+            console.log('筛选按钮被点击');
+            e.preventDefault();
+            startFilterProcessing();
+        });
+        console.log('绑定筛选按钮事件');
+    } else {
+        console.error('未找到筛选按钮');
+    }
+    
+    if (processExtendedBtn) {
+        processExtendedBtn.addEventListener('click', function(e) {
+            console.log('扩展处理按钮被点击');
+            e.preventDefault();
+            startExtendedProcessing();
+        });
+        console.log('绑定扩展处理按钮事件');
+    } else {
+        console.error('未找到扩展处理按钮');
+    }
+}
+
+function toggleFilterOptions() {
+    console.log('切换筛选选项');
+    const citationChecked = document.getElementById('filterByCitation')?.checked || false;
+    const journalChecked = document.getElementById('filterByJournal')?.checked || false;
+    
+    const citationOptions = document.getElementById('citationOptions');
+    const journalOptions = document.getElementById('journalOptions');
+    
+    if (citationOptions) {
+        citationOptions.style.display = citationChecked ? 'block' : 'none';
+    }
+    if (journalOptions) {
+        journalOptions.style.display = journalChecked ? 'block' : 'none';
+    }
+}
+
+function startBasicProcessing() {
+    console.log('开始基础信息处理');
+    console.log('当前文件ID:', window.currentFileId);
+    
+    if (!window.currentFileId) {
+        showAlert('warning', '请先上传PMID文件');
+        return;
+    }
+    
+    // 显示进度区域
+    const taskProgressSection = document.getElementById('taskProgressSection');
+    const resultSection = document.getElementById('resultSection');
+    
+    console.log('🔍 显示进度区域 - DOM检查:');
+    console.log('  - taskProgressSection:', taskProgressSection);
+    console.log('  - resultSection:', resultSection);
+    
+    if (taskProgressSection) {
+        taskProgressSection.style.display = 'block';
+        console.log('✅ 进度区域已显示');
+    } else {
+        console.error('❌ 找不到进度区域元素');
+    }
+    if (resultSection) {
+        resultSection.style.display = 'none';
+        console.log('✅ 结果区域已隐藏');
+    }
+    
+    // 重置进度条
+    const progressBar = document.getElementById('taskProgress');
+    const statusText = document.getElementById('taskStatus');
+    
+    console.log('🔍 重置进度条 - DOM检查:');
+    console.log('  - progressBar:', progressBar);
+    console.log('  - statusText:', statusText);
+    
+    if (progressBar) {
+        progressBar.style.width = '0%';
+        progressBar.textContent = '0%';
+        progressBar.className = 'progress-bar bg-primary progress-bar-striped progress-bar-animated';
+        console.log('✅ 进度条已重置为0%');
+    } else {
+        console.error('❌ 找不到进度条元素');
+    }
+    if (statusText) {
+        statusText.textContent = '正在启动任务...';
+        console.log('✅ 状态文本已设置');
+    } else {
+        console.error('❌ 找不到状态文本元素');
+    }
+    
+    console.log('发送基础处理请求...');
+    
+    // 发送处理请求
+    fetch('/api/process/basic', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            file_id: window.currentFileId
+        })
+    })
+    .then(response => {
+        console.log('基础处理响应状态:', response.status);
+        return response.json();
+    })
+    .then(data => {
+        console.log('基础处理响应数据:', data);
+        if (data.success) {
+            window.currentTaskId = data.task_id;
+            console.log('任务ID已保存:', window.currentTaskId);
+            showAlert('success', data.message);
+            
+            // 立即开始轮询任务状态（作为WebSocket的备用方案）
+            startTaskPolling(data.task_id);
+        } else {
+            showAlert('danger', data.message);
+            if (statusText) {
+                statusText.textContent = '任务启动失败: ' + data.message;
+            }
+        }
+    })
+    .catch(error => {
+        console.error('基础处理请求失败:', error);
+        showAlert('danger', '处理请求失败: ' + error);
+        if (statusText) {
+            statusText.textContent = '请求失败: ' + error;
+        }
+    });
+}
+
+// 添加任务状态轮询作为WebSocket的备用方案
+function startTaskPolling(taskId) {
+    console.log('开始轮询任务状态:', taskId);
+    
+    const pollInterval = setInterval(() => {
+        fetch(`/api/task/${taskId}/status`)
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    const status = data.status;
+                    console.log('轮询获取任务状态:', status);
+                    
+                    // 手动触发进度更新
+                    updateTaskProgress({
+                        task_id: taskId,
+                        status: status.status,
+                        progress: status.progress,
+                        message: status.message,
+                        result_path: status.result_path
+                    });
+                    
+                    // 如果任务完成或失败，停止轮询
+                    if (status.status === 'completed' || status.status === 'failed') {
+                        clearInterval(pollInterval);
+                        console.log('任务完成，停止轮询');
+                    }
+                }
+            })
+            .catch(error => {
+                console.error('轮询任务状态失败:', error);
+            });
+    }, 2000); // 每2秒轮询一次
+    
+    // 30秒后停止轮询（防止无限轮询）
+    setTimeout(() => {
+        clearInterval(pollInterval);
+        console.log('轮询超时，停止轮询');
+    }, 30000);
+}
+
+function startExtendedProcessing() {
+    console.log('开始扩展信息处理');
+    console.log('当前文件ID:', window.currentFileId);
+    
+    if (!window.currentFileId) {
+        showAlert('warning', '请先上传PMID文件');
+        return;
+    }
+    
+    // 显示进度区域
+    const taskProgressSection = document.getElementById('taskProgressSection');
+    const resultSection = document.getElementById('resultSection');
+    
+    if (taskProgressSection) {
+        taskProgressSection.style.display = 'block';
+    }
+    if (resultSection) {
+        resultSection.style.display = 'none';
+    }
+    
+    // 重置进度条
+    const progressBar = document.getElementById('taskProgress');
+    const statusText = document.getElementById('taskStatus');
+    if (progressBar) {
+        progressBar.style.width = '0%';
+        progressBar.textContent = '0%';
+        progressBar.className = 'progress-bar bg-warning progress-bar-striped progress-bar-animated';
+    }
+    if (statusText) {
+        statusText.textContent = '正在启动扩展处理任务...';
+    }
+    
+    console.log('发送扩展处理请求...');
+    
+    // 发送处理请求
+    fetch('/api/process/extended', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            file_id: window.currentFileId
+        })
+    })
+    .then(response => {
+        console.log('扩展处理响应状态:', response.status);
+        return response.json();
+    })
+    .then(data => {
+        console.log('扩展处理响应数据:', data);
+        if (data.success) {
+            window.currentTaskId = data.task_id;
+            console.log('任务ID已保存:', window.currentTaskId);
+            showAlert('success', data.message);
+            
+            // 立即开始轮询任务状态（作为WebSocket的备用方案）
+            startTaskPolling(data.task_id);
+        } else {
+            showAlert('danger', data.message);
+            if (statusText) {
+                statusText.textContent = '任务启动失败: ' + data.message;
+            }
+        }
+    })
+    .catch(error => {
+        console.error('扩展处理请求失败:', error);
+        showAlert('danger', '处理请求失败: ' + error);
+        if (statusText) {
+            statusText.textContent = '请求失败: ' + error;
+        }
+    });
+}
+
+function startFilterProcessing() {
+    console.log('开始文献筛选');
+    console.log('当前文件ID:', window.currentFileId);
+    
+    if (!window.currentFileId) {
+        showAlert('warning', '请先上传Excel文件');
+        return;
+    }
+    
+    const citationChecked = document.getElementById('filterByCitation').checked;
+    const journalChecked = document.getElementById('filterByJournal').checked;
+    
+    console.log('筛选选项:', { citationChecked, journalChecked });
+    
+    if (!citationChecked && !journalChecked) {
+        showAlert('warning', '请至少选择一种筛选方式');
+        return;
+    }
+    
+    let mode = 'citation';
+    if (citationChecked && journalChecked) {
+        mode = 'both';
+    } else if (journalChecked) {
+        mode = 'journal';
+    }
+    
+    const filterConfig = {
+        mode: mode,
+        citation_percentage: parseInt(document.getElementById('citationPercentage').value),
+        interested_journals: document.getElementById('interestedJournals').value.split(';').filter(j => j.trim())
+    };
+    
+    console.log('筛选配置:', filterConfig);
+    
+    // 显示进度区域
+    const taskProgressSection = document.getElementById('taskProgressSection');
+    const resultSection = document.getElementById('resultSection');
+    
+    if (taskProgressSection) {
+        taskProgressSection.style.display = 'block';
+    }
+    if (resultSection) {
+        resultSection.style.display = 'none';
+    }
+    
+    console.log('发送筛选请求...');
+    
+    // 发送筛选请求
+    fetch('/api/process/filter', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            file_id: window.currentFileId,
+            filter_config: filterConfig
+        })
+    })
+    .then(response => {
+        console.log('筛选响应状态:', response.status);
+        return response.json();
+    })
+    .then(data => {
+        console.log('筛选响应数据:', data);
+        if (data.success) {
+            showAlert('success', data.message);
+            window.currentTaskId = data.task_id;
+            console.log('任务ID已保存:', window.currentTaskId);
+        } else {
+            showAlert('danger', data.message);
+        }
+    })
+    .catch(error => {
+        console.error('筛选请求失败:', error);
+        showAlert('danger', '筛选请求失败: ' + error);
+    });
+}
+
+// 重写文件上传成功后的回调
+function displayUploadedFile(filename, fileId) {
+    console.log('显示上传文件:', filename, fileId);
+    
+    const fileDisplay = document.getElementById('uploadedFileDisplay');
+    if (fileDisplay) {
+        fileDisplay.innerHTML = `
+            <div class="file-item">
+                <i class="bi bi-file-earmark-text file-icon"></i>
+                <div class="file-info">
+                    <div class="file-name">${filename}</div>
+                    <div class="file-size">文件ID: ${fileId.substring(0, 8)}...</div>
+                </div>
+                <i class="bi bi-check-circle text-success" style="font-size: 1.5rem;"></i>
+            </div>
+        `;
+        fileDisplay.style.display = 'block';
+        
+        // 保存文件ID
+        window.currentFileId = fileId;
+        console.log('文件ID已保存:', window.currentFileId);
+        
+        // 启用处理按钮
+        updateButtonStates();
+    }
+}
+
+function updateButtonStates() {
+    console.log('更新按钮状态');
+    console.log('当前文件ID:', window.currentFileId);
+    
+    const basicBtn = document.getElementById('processBasicBtn');
+    const filterBtn = document.getElementById('processFilterBtn');
+    const extendedBtn = document.getElementById('processExtendedBtn');
+    
+    // 检查用户配置状态
+    fetch('/api/user/info')
+        .then(response => response.json())
+        .then(data => {
+            console.log('用户配置信息:', data);
+            if (data.success) {
+                // 基础处理按钮：需要PubMed配置和文件
+                if (basicBtn) {
+                    const shouldEnable = data.has_pubmed_config && window.currentFileId;
+                    basicBtn.disabled = !shouldEnable;
+                    console.log('基础处理按钮状态:', shouldEnable ? '启用' : '禁用');
+                    console.log('  - PubMed配置:', data.has_pubmed_config);
+                    console.log('  - 文件ID:', window.currentFileId);
+                }
+                
+                // 扩展处理按钮：需要PubMed配置、翻译配置和文件
+                if (extendedBtn) {
+                    const shouldEnable = data.has_pubmed_config && data.has_translator_config && window.currentFileId;
+                    extendedBtn.disabled = !shouldEnable;
+                    console.log('扩展处理按钮状态:', shouldEnable ? '启用' : '禁用');
+                    console.log('  - PubMed配置:', data.has_pubmed_config);
+                    console.log('  - 翻译配置:', data.has_translator_config);
+                    console.log('  - 文件ID:', window.currentFileId);
+                }
+                
+                // 筛选按钮：只需要文件
+                if (filterBtn) {
+                    const shouldEnable = !!window.currentFileId;
+                    filterBtn.disabled = !shouldEnable;
+                    console.log('筛选按钮状态:', shouldEnable ? '启用' : '禁用');
+                    console.log('  - 文件ID:', window.currentFileId);
+                }
+            }
+        })
+        .catch(error => {
+            console.error('获取用户配置失败:', error);
+            // 如果获取配置失败，至少检查文件是否存在
+            if (basicBtn) {
+                basicBtn.disabled = !window.currentFileId;
+            }
+            if (extendedBtn) {
+                extendedBtn.disabled = !window.currentFileId;
+            }
+            if (filterBtn) {
+                filterBtn.disabled = !window.currentFileId;
+            }
+        });
+}
+
+// 加载用户信息
+function loadUserInfo() {
+    console.log('加载用户信息');
+    fetch('/api/user/info')
+        .then(response => response.json())
+        .then(data => {
+            console.log('用户信息加载成功:', data);
+            if (data.success) {
+                updateUserStatus(data);
+            }
+        })
+        .catch(error => {
+            console.error('获取用户信息失败:', error);
+            // 显示错误信息
+            const userInfo = document.getElementById('userInfo');
+            const configStatus = document.getElementById('configStatus');
+            if (userInfo) {
+                userInfo.innerHTML = '<span class="text-danger">加载失败</span>';
+            }
+            if (configStatus) {
+                configStatus.innerHTML = '<span class="text-danger">加载失败</span>';
+            }
+        });
+}
+
+// 更新用户状态显示
+function updateUserStatus(userInfo) {
+    console.log('更新用户状态显示');
+    
+    // 更新用户信息显示
+    const userInfoElement = document.getElementById('userInfo');
+    if (userInfoElement) {
+        userInfoElement.innerHTML = `
+            <div class="d-flex align-items-center">
+                <i class="bi bi-person-badge me-2"></i>
+                <div>
+                    <strong>用户ID:</strong> ${userInfo.user_id}<br>
+                    <small class="text-muted">配置来源: ${userInfo.config_source === 'session' ? '会话级' : '全局默认'}</small>
+                </div>
+            </div>
+        `;
+    }
+    
+    // 更新配置状态显示
+    const configStatusElement = document.getElementById('configStatus');
+    if (configStatusElement) {
+        const pubmedStatus = userInfo.has_pubmed_config ? 
+            '<span class="badge bg-success">✓ 已配置</span>' : 
+            '<span class="badge bg-danger">✗ 未配置</span>';
+        
+        const translatorStatus = userInfo.has_translator_config ? 
+            '<span class="badge bg-success">✓ 已配置</span>' : 
+            '<span class="badge bg-warning">⚠ 未配置</span>';
+        
+        configStatusElement.innerHTML = `
+            <div>
+                <div class="mb-2">
+                    <strong>PubMed API:</strong> ${pubmedStatus}
+                </div>
+                <div class="mb-2">
+                    <strong>翻译API:</strong> ${translatorStatus}
+                </div>
+                ${!userInfo.has_pubmed_config ? 
+                    '<small class="text-muted">请先到<a href="/config">配置页面</a>设置API密钥</small>' : 
+                    '<small class="text-success">配置完成，可以开始处理</small>'}
+            </div>
+        `;
+    }
+    
+    // 根据配置状态更新按钮
+    updateButtonStates();
+}
+</script>
+{% endblock %}

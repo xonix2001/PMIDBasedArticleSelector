@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+
+{% block title %}历史记录{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2 class="mb-4"><i class="bi bi-clock-history"></i> 处理历史</h2>
+    
+    <div class="card">
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover" id="historyTable">
+                    <thead>
+                        <tr>
+                            <th>任务ID</th>
+                            <th>类型</th>
+                            <th>状态</th>
+                            <th>进度</th>
+                            <th>创建时间</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="taskList">
+                        <tr>
+                            <td colspan="6" class="text-center">加载中...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// 加载任务列表
+function loadTasks() {
+    fetch('/api/tasks')
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) {
+                displayTasks(data.tasks);
+            }
+        })
+        .catch(error => console.error('加载任务失败:', error));
+}
+
+function displayTasks(tasks) {
+    const tbody = document.getElementById('taskList');
+    
+    if (tasks.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">暂无历史记录</td></tr>';
+        return;
+    }
+    
+    tbody.innerHTML = tasks.map(task => {
+        const statusBadge = getStatusBadge(task.status);
+        const typeText = getTypeText(task.type);
+        const createdAt = new Date(task.created_at).toLocaleString('zh-CN');
+        
+        return `
+            <tr>
+                <td><small>${task.task_id.substring(0, 8)}...</small></td>
+                <td>${typeText}</td>
+                <td>${statusBadge}</td>
+                <td>
+                    <div class="progress" style="height: 20px;">
+                        <div class="progress-bar" role="progressbar" 
+                             style="width: ${task.progress}%">${task.progress}%</div>
+                    </div>
+                </td>
+                <td>${createdAt}</td>
+                <td>
+                    ${task.status === 'completed' && task.result_path ? 
+                        `<a href="/api/task/${task.task_id}/result" class="btn btn-sm btn-success">
+                            <i class="bi bi-download"></i> 下载
+                        </a>` : 
+                        '<span class="text-muted">-</span>'}
+                </td>
+            </tr>
+        `;
+    }).join('');
+}
+
+function getStatusBadge(status) {
+    const badges = {
+        'pending': '<span class="badge bg-secondary">等待中</span>',
+        'running': '<span class="badge bg-primary">处理中</span>',
+        'completed': '<span class="badge bg-success">已完成</span>',
+        'failed': '<span class="badge bg-danger">失败</span>'
+    };
+    return badges[status] || '<span class="badge bg-secondary">未知</span>';
+}
+
+function getTypeText(type) {
+    const types = {
+        'basic': '基础信息',
+        'filter': '文献筛选',
+        'extended': '扩展信息'
+    };
+    return types[type] || type;
+}
+
+// 页面加载时获取任务列表
+loadTasks();
+
+// 每10秒刷新一次
+setInterval(loadTasks, 10000);
+</script>
+{% endblock %}

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}使用帮助{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2 class="mb-4"><i class="bi bi-question-circle"></i> 使用指南</h2>
+    
+    <div class="accordion" id="helpAccordion">
+        <!-- 快速开始 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header">
+                <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#quickStart">
+                    <i class="bi bi-rocket me-2"></i> 快速开始
+                </button>
+            </h2>
+            <div id="quickStart" class="accordion-collapse collapse show" data-bs-parent="#helpAccordion">
+                <div class="accordion-body">
+                    <ol>
+                        <li>前往 <a href="/config">配置页面</a> 设置PubMed API和翻译API密钥</li>
+                        <li>准备包含PMID列表的TXT文件（每行一个PMID）</li>
+                        <li>在 <a href="/dashboard">工作台</a> 上传文件并选择处理模式</li>
+                        <li>等待处理完成后下载结果</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 基础信息处理 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#basicInfo">
+                    <i class="bi bi-info-circle me-2"></i> 基础信息处理
+                </button>
+            </h2>
+            <div id="basicInfo" class="accordion-collapse collapse" data-bs-parent="#helpAccordion">
+                <div class="accordion-body">
+                    <p><strong>功能说明：</strong></p>
+                    <p>从PubMed获取文献的基础信息，包括：</p>
+                    <ul>
+                        <li>文献标题（英文和中文翻译）</li>
+                        <li>发表年份</li>
+                        <li>期刊名称</li>
+                        <li>引用次数（来自Crossref）</li>
+                    </ul>
+                    <p><strong>输入：</strong>包含PMID列表的TXT文件</p>
+                    <p><strong>输出：</strong>包含文献信息的Excel文件</p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 文献筛选 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#filter">
+                    <i class="bi bi-funnel me-2"></i> 文献筛选
+                </button>
+            </h2>
+            <div id="filter" class="accordion-collapse collapse" data-bs-parent="#helpAccordion">
+                <div class="accordion-body">
+                    <p><strong>功能说明：</strong></p>
+                    <p>根据引用次数和期刊质量筛选高质量文献：</p>
+                    <ul>
+                        <li><strong>按引用次数筛选：</strong>保留引用次数超过总引用数一定百分比的文献</li>
+                        <li><strong>按期刊筛选：</strong>只保留指定期刊的文献</li>
+                        <li><strong>组合筛选：</strong>同时应用两种筛选条件</li>
+                    </ul>
+                    <p><strong>输入：</strong>基础信息处理生成的Excel文件</p>
+                    <p><strong>输出：</strong>筛选后的PMID列表（TXT文件）</p>
+                    <p class="text-muted"><small>注：系统会自动排除国际预警期刊</small></p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- API配置 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#apiConfig">
+                    <i class="bi bi-key me-2"></i> API配置说明
+                </button>
+            </h2>
+            <div id="apiConfig" class="accordion-collapse collapse" data-bs-parent="#helpAccordion">
+                <div class="accordion-body">
+                    <h5>PubMed API</h5>
+                    <p>需要注册NCBI账户并获取API密钥：</p>
+                    <ol>
+                        <li>访问 <a href="https://www.ncbi.nlm.nih.gov/account/" target="_blank">NCBI账户页面</a></li>
+                        <li>登录或注册账户</li>
+                        <li>在账户设置中创建API密钥</li>
+                    </ol>
+                    
+                    <h5 class="mt-3">翻译API</h5>
+                    <p>支持OpenAI兼容的API服务：</p>
+                    <ul>
+                        <li>OpenAI官方API</li>
+                        <li>ChatAnywhere等第三方服务</li>
+                        <li>自建的OpenAI兼容服务</li>
+                    </ul>
+                    <p class="text-muted"><small>如果不需要翻译功能，可以不配置翻译API</small></p>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 常见问题 -->
+        <div class="accordion-item">
+            <h2 class="accordion-header">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq">
+                    <i class="bi bi-patch-question me-2"></i> 常见问题
+                </button>
+            </h2>
+            <div id="faq" class="accordion-collapse collapse" data-bs-parent="#helpAccordion">
+                <div class="accordion-body">
+                    <h6>Q: 处理速度慢怎么办？</h6>
+                    <p>A: PubMed API有速率限制，大量文献需要较长时间。建议分批处理。</p>
+                    
+                    <h6>Q: 翻译失败怎么办？</h6>
+                    <p>A: 检查翻译API配置是否正确，确保API密钥有效且有足够余额。</p>
+                    
+                    <h6>Q: 如何获取PMID列表？</h6>
+                    <p>A: 可以在PubMed官网搜索后导出，或使用本项目的辅助工具生成。</p>
+                    
+                    <h6>Q: 支持哪些文件格式？</h6>
+                    <p>A: 基础处理接受TXT文件，筛选功能接受Excel文件。</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

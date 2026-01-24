@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block title %}首页 - PMIDBasedArticleSelector{% endblock %}
+
+{% block content %}
+<div class="row mb-5">
+    <div class="col-lg-12 text-center">
+        <h1 class="display-4 mb-3">PMIDBasedArticleSelector</h1>
+        <p class="lead text-muted">基于PMID的智能文献筛选工具</p>
+        <a href="/dashboard" class="btn btn-primary btn-lg mt-3">
+            <i class="bi bi-rocket-takeoff"></i> 开始使用
+        </a>
+    </div>
+</div>
+
+<div class="row g-4 mb-5">
+    <div class="col-md-4">
+        <div class="card h-100 text-center p-4">
+            <div class="card-body">
+                <i class="bi bi-download feature-icon"></i>
+                <h5 class="card-title">批量获取信息</h5>
+                <p class="card-text">从PubMed批量获取文献标题、年份、期刊、引用次数等基础信息</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100 text-center p-4">
+            <div class="card-body">
+                <i class="bi bi-funnel feature-icon"></i>
+                <h5 class="card-title">智能筛选</h5>
+                <p class="card-text">根据引用次数和期刊质量智能筛选高质量文献，排除预警期刊</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card h-100 text-center p-4">
+            <div class="card-body">
+                <i class="bi bi-translate feature-icon"></i>
+                <h5 class="card-title">AI翻译</h5>
+                <p class="card-text">使用AI技术将英文标题翻译为中文，保留专业术语</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-5">
+    <div class="col-lg-8 mx-auto">
+        <div class="card">
+            <div class="card-body p-4">
+                <h4 class="card-title mb-4"><i class="bi bi-info-circle"></i> 使用流程</h4>
+                <ol class="list-group list-group-numbered">
+                    <li class="list-group-item border-0 bg-transparent">
+                        <strong>配置API密钥</strong> - 在配置页面填写PubMed API和翻译API密钥
+                    </li>
+                    <li class="list-group-item border-0 bg-transparent">
+                        <strong>上传PMID列表</strong> - 上传包含PMID的TXT文件
+                    </li>
+                    <li class="list-group-item border-0 bg-transparent">
+                        <strong>获取基础信息</strong> - 系统自动从PubMed获取文献信息
+                    </li>
+                    <li class="list-group-item border-0 bg-transparent">
+                        <strong>筛选文献</strong> - 根据引用次数或期刊质量筛选
+                    </li>
+                    <li class="list-group-item border-0 bg-transparent">
+                        <strong>下载结果</strong> - 下载Excel格式的筛选结果
+                    </li>
+                </ol>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-lg-10 mx-auto">
+        <div class="alert alert-info">
+            <h5><i class="bi bi-lightbulb"></i> 提示</h5>
+            <ul class="mb-0">
+                <li>首次使用请先在<a href="/config" class="alert-link">配置页面</a>设置API密钥</li>
+                <li>PMID列表文件格式：每行一个PMID，纯文本格式</li>
+                <li>支持批量处理，建议每次不超过1000个PMID</li>
+                <li>处理过程中可以在历史记录页面查看进度</li>
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}
