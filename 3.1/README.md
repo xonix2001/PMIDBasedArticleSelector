@@ -7,7 +7,6 @@
 [![Python](https://img.shields.io/badge/Python-3.9+-blue.svg)](https://www.python.org/downloads/)
 [![Flask](https://img.shields.io/badge/Flask-3.1.0-green.svg)](https://flask.palletsprojects.com/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/yourusername/PMIDBasedArticleSelector.svg)](https://github.com/yourusername/PMIDBasedArticleSelector/stargazers)
 
 [English](README_EN.md) | 中文
 
@@ -212,7 +211,7 @@ gunicorn -w 4 -b 0.0.0.0:5000 run:app
 
 ## 📄 许可证
 
-本项目采用 MIT 许可证 - 查看 [LICENSE](LICENSE) 文件了解详情。
+本项目采用 MIT 许可证 
 
 ---
 
@@ -228,7 +227,5 @@ gunicorn -w 4 -b 0.0.0.0:5000 run:app
 <div align="center">
 
 **如果这个项目对您有帮助，请给个 ⭐ Star 支持一下！**
-
-## 联系方式
 
 如有问题，请在GitHub上提交Issue。

@@ -7,7 +7,6 @@
 [![Python](https://img.shields.io/badge/Python-3.9+-blue.svg)](https://www.python.org/downloads/)
 [![Flask](https://img.shields.io/badge/Flask-3.1.0-green.svg)](https://flask.palletsprojects.com/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/yourusername/PMIDBasedArticleSelector.svg)](https://github.com/yourusername/PMIDBasedArticleSelector/stargazers)
 
 English | [中文](README.md)
 
@@ -156,7 +155,7 @@ We welcome contributions of any kind!
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License
 
 ---
 
