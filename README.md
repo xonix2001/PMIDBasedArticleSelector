@@ -1,124 +1,231 @@
-<div align=center>
-<img src=logo.png>
+<div align="center">
+
+# 📚 PMIDBasedArticleSelector WebUI
+
+**基于PMID的智能文献筛选工具 - Web版本**
+
+[![Python](https://img.shields.io/badge/Python-3.9+-blue.svg)](https://www.python.org/downloads/)
+[![Flask](https://img.shields.io/badge/Flask-3.1.0-green.svg)](https://flask.palletsprojects.com/)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+[English](README_EN.md) | 中文
+
 </div>
 
-# PMIDBasedArticleSelector 使用指南
-##Update 2025/5/24\
-2.0 and 2.1 uploaded--- Set up the environment first, then run PMIDBasedArticleSelector.py to use GUI.
+---
 
-## 中文说明
+## ✨ 项目简介
 
-1. **下载或克隆代码：**  
-   下载项目或通过 Git 克隆代码仓库。
-   ```bash
-   git clone https://github.com/xonix2001/PMIDBasedArticleSelector.git
-   ```
+PMIDBasedArticleSelector WebUI 是一个现代化的Web应用，专为科研人员设计，用于高效处理和筛选PubMed文献。通过友好的Web界面，研究者可以轻松批量获取文献信息、智能筛选高质量论文，并获得中文翻译摘要。
 
-2. **配置环境：**  
-   根据 `requirements.txt` 中的依赖，安装所需的 Python 包。
-   ```bash
-   pip install -r requirements.txt
-   ```
+### 🎯 核心优势
 
-3. **配置翻译器：**  
-   打开 `translator.py`，填写你的 OpenAI API 密钥及基础配置。  
-   *如果没有 API 密钥，请访问 [ChatAnywhere 商店](https://api.chatanywhere.tech/#/shop) 购买。*
-   ```python
-   # translator.py 示例:
-   openai.api_key = "#your key"
-   openai.api_base = "#base"
-   ```
-
-4. **准备 PubMed API 账户：**  
-   确保你拥有有效的 PubMed API 账户。
-
-5. **填写账户信息：**  
-   打开 `extend.py`，输入你的账户相关信息。
-   ```python
-   # extend.py 示例:
-   email = "#enter here"
-   api_key = "#enter here"
-   ```
-
-6. **设置输入输出路径：**  
-   指定包含 PMID 列表的 TXT 文件的输入路径，以及生成结果 Excel 文件的输出路径。
-   ```python
-   # extend.py 示例:
-   processor_extended.run("#enter here")  # 输入文件 (.txt) 路径
-   ```
-
-7. **运行程序：**  
-   执行 `extend.py` 开始处理。
-   ```bash
-   python extend.py
-   ```
+- 🚀 **一键启动** - 无需复杂配置，运行即用
+- 🌐 **Web界面** - 现代化UI，支持多用户同时使用  
+- ⚡ **实时反馈** - WebSocket实时显示处理进度
+- 🧠 **智能筛选** - 基于引用数和期刊质量的算法筛选
+- 🌍 **AI翻译** - 集成OpenAI，自动翻译英文摘要
+- � **丰富法导出** - 生成详细的Excel报告文件
 
 ---
 
-## English Instructions
-**PMIDBasedArticleSelector Usage Guide** 
+## 🚀 快速开始
 
-1. **Download or Git Clone:**  
-   Download the project or clone it from the repository.
-   ```bash
-   git clone https://github.com/xonix2001/PMIDBasedArticleSelector.git
-   ```
+### 方式一：直接运行 (推荐)
 
-2. **Set Up the Environment:**  
-   Install the required packages by running the commands listed in `requirements.txt`.
-   ```bash
-   pip install -r requirements.txt
-   ```
+```bash
+# 1. 克隆项目
+git clone https://github.com/yourusername/PMIDBasedArticleSelector.git
+cd PMIDBasedArticleSelector/3.1
 
-3. **Configure Translator Settings:**  
-   Open `translator.py` and enter your OpenAI API key and the base configuration.  
-   *If you don't have any key, try to buy one at [ChatAnywhere Shop](https://api.chatanywhere.tech/#/shop).*
-   ```python
-   # Example in translator.py:
-   openai.api_key = '#your key'
-   openai.api_base = '#base'
-   ```
+# 2. 一键启动 (自动安装依赖)
+python run.py
+```
 
-4. **Prepare PubMed API Account:**  
-   Ensure you have a valid PubMed API account.
+### 方式二：Docker部署
 
-5. **Enter Your Account Information:**  
-   Open `extend.py` and input your account details.
-   ```python
-   # Example in extend.py:
-   email = "#enter here"
-   api_key = "#enter here"
-   ```
+```bash
+# 使用Docker Compose
+docker-compose up -d
 
-6. **Specify Input and Output Paths:**  
-   Set the input path for the PMIDs list (a TXT file) and the desired output path for the resulting Excel file.
-   ```python
-   # Example usage in extend.py:
-   processor_extended.run('#enter here')  # input (.txt) path
-   ```
+# 或使用Docker
+docker build -t pmid-selector .
+docker run -p 5000:5000 pmid-selector
+```
 
-7. **Run the Application:**  
-   Execute `extend.py` to start processing.
-   ```bash
-   python extend.py
-   ```
+### 3. 访问应用
+
+打开浏览器访问: **http://localhost:5000**
 
 ---
-## 辅助脚本
 
-### 1. seach_strategy_generator.py
-输入自然语言描述，程序将自动生成对应的 PubMed 检索表达式
+## 📋 功能特性
 
-### 2. PMIDs_generator.py
-根据预先配置的检索词，该脚本将调用 PubMed API 获取符合条件的 PMID 列表，并将结果保存到指定路径的 TXT 文件中。  
-> **备注：** 你也可以在 PubMed 官网手动导出 PMID 序列，并以 TXT 文件形式使用。
+<table>
+<tr>
+<td width="50%">
+
+### 🔍 核心功能
+- **基础信息处理** - 批量获取PMID文献基本信息
+- **智能筛选** - 按引用数和期刊质量筛选优质文献  
+- **扩展处理** - 获取摘要并提供AI中文翻译
+- **批量导出** - 生成包含超链接的Excel报告
+
+</td>
+<td width="50%">
+
+### 💡 技术特性
+- **实时进度** - WebSocket实时显示处理状态
+- **多用户支持** - 会话隔离，支持团队协作
+- **错误恢复** - 智能重试机制，处理网络异常
+- **响应式设计** - 适配桌面和移动设备
+
+</td>
+</tr>
+</table>
+
 ---
-## Supplementary Scripts
 
-### 1. seach_strategy_generator.py
-Provide a natural language description as input, and the script will generate a corresponding PubMed search expression automatically.
+## 📖 使用指南
 
-### 2. PMIDs_generator.py
-Based on the preconfigured search strategy, the script will call the PubMed API to fetch a list of PMIDs that meet the criteria and save the results to a TXT file at the specified location.  
-> **Note:** You can also manually export a PMID sequence from the PubMed website and use it as a TXT file.
+### 1️⃣ 准备PMID文件
+
+创建文本文件，每行一个PMID：
+```
+12345678
+23456789
+34567890
+```
+
+### 2️⃣ 配置API密钥
+
+访问配置页面设置必要的API信息：
+
+| 配置项 | 必需性 | 说明 |
+|--------|--------|------|
+| PubMed Email | ✅ 必需 | 用于PubMed API访问 |
+| PubMed API Key | ✅ 必需 | [获取地址](https://www.ncbi.nlm.nih.gov/account/) |
+| 翻译API Key | ⭕ 可选 | OpenAI API密钥，用于摘要翻译 |
+
+### 3️⃣ 选择处理模式
+
+- **基础信息处理** - 快速获取标题、作者、期刊等基本信息
+- **智能筛选** - 基于引用数量和期刊影响因子筛选
+- **扩展处理** - 包含摘要获取和AI翻译的完整处理
+
+### 4️⃣ 下载结果
+
+处理完成后，系统会生成包含以下信息的Excel文件：
+- 文献基本信息 (标题、作者、期刊、发表时间)
+- 引用统计 (引用次数、相对引用指数)
+- 期刊质量评估 (影响因子、期刊等级)
+- 中文翻译摘要 (如启用翻译功能)
+- PubMed链接 (可直接点击访问)
+
 ---
+
+## ⚙️ 高级配置
+
+### 环境变量配置
+
+复制 `.env.example` 为 `.env` 并填写：
+
+```bash
+# 基本配置
+SECRET_KEY=your-secret-key-here
+FLASK_ENV=development
+
+# PubMed API (必需)
+PUBMED_EMAIL=your-email@example.com
+PUBMED_API_KEY=your-pubmed-api-key
+
+# 翻译API (可选)
+TRANSLATOR_API_BASE=https://api.openai.com/v1
+TRANSLATOR_API_KEY=your-openai-api-key
+TRANSLATOR_MODEL=gpt-4o-mini
+```
+
+### 生产环境部署
+
+```bash
+# 设置生产环境
+export FLASK_ENV=production
+export SECRET_KEY=your-production-secret-key
+
+# 使用Gunicorn部署
+pip install gunicorn
+gunicorn -w 4 -b 0.0.0.0:5000 run:app
+```
+
+---
+
+## 🛠️ 技术栈
+
+<div align="center">
+
+| 类别 | 技术 |
+|------|------|
+| **后端框架** | Flask 3.1.0 + Flask-SocketIO |
+| **前端UI** | Bootstrap 5 + JavaScript |
+| **数据处理** | Pandas + Biopython |
+| **AI翻译** | OpenAI API |
+| **实时通信** | WebSocket |
+| **部署** | Docker + Gunicorn |
+
+</div>
+
+---
+
+## 📊 项目结构
+
+```
+3.1/
+├── app/                    # Flask应用
+│   ├── routes/            # 路由处理
+│   ├── services/          # 业务逻辑
+│   ├── templates/         # HTML模板
+│   └── static/            # 静态资源
+├── core/                  # 核心处理模块
+│   ├── base.py           # 基础信息处理
+│   ├── extended.py       # 扩展信息处理
+│   ├── sort.py           # 文献筛选
+│   └── translator.py     # 翻译功能
+├── run.py                # 应用入口
+├── requirements.txt      # 依赖列表
+└── README.md            # 项目文档
+```
+
+---
+
+## 🤝 贡献指南
+
+我们欢迎任何形式的贡献！
+
+1. Fork 本项目
+2. 创建特性分支 (`git checkout -b feature/AmazingFeature`)
+3. 提交更改 (`git commit -m 'Add some AmazingFeature'`)
+4. 推送到分支 (`git push origin feature/AmazingFeature`)
+5. 开启 Pull Request
+
+---
+
+## 📄 许可证
+
+本项目采用 MIT 许可证 
+
+---
+
+## 🙏 致谢
+
+- [PubMed](https://pubmed.ncbi.nlm.nih.gov/) - 提供文献数据API
+- [OpenAI](https://openai.com/) - 提供AI翻译服务
+- [Flask](https://flask.palletsprojects.com/) - Web框架支持
+- [Bootstrap](https://getbootstrap.com/) - UI组件库
+
+---
+
+<div align="center">
+
+**如果这个项目对您有帮助，请给个 ⭐ Star 支持一下！**
+
+如有问题，请在GitHub上提交Issue。
