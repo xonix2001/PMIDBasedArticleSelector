@@ -104,6 +104,45 @@ class TestCycle(unittest.TestCase):
         self.invoke.assert_not_called()
         self.search.assert_not_called()
 
+    def test_recover_neighbor_without_replacing_original(self):
+        self.claims[0]["refs"].append("1:1:2")
+        result = self.execute()
+        change = result["loop"]["items"][0]
+        self.assertEqual(change["original_refs"], ["1:1:1"])
+        self.assertEqual(change["nearby_refs"], ["1:1:2"])
+        self.assertEqual(change["new_refs"], [])
+        self.assertEqual(
+            result["evidence"]["1:1:2"], synthesis.evidence(paper(1))["1:1:2"]
+        )
+        self.assertEqual(self.invoke.call_count, 3)
+        self.assertNotIn("1:1:2", self.source["evidence"])
+
+    def test_neighbor_scope(self):
+        self.claims[0]["refs"].append("2:1:2")
+        with self.assertRaisesRegex(ValueError, "跨条"):
+            self.execute()
+        self.assertEqual(self.invoke.call_count, 2)
+
+    def test_body_sentence_offsets_and_neighborhood(self):
+        text = "Fig. 2 shows a result. 💤 A direct comparison. Next. Far."
+        ref = "5:body:2:1"
+        anchor = {
+            "source": "pmc",
+            "pmid": "5",
+            "paragraph": 2,
+            "context": text,
+            "start": 0,
+            "end": len("Fig. 2 shows a result."),
+        }
+        neighbors = cycle.neighbors({ref: anchor}, [ref], {ref})
+        self.assertEqual(list(neighbors), ["5:body:2:2", "5:body:2:3"])
+        e = neighbors["5:body:2:2"]
+        self.assertEqual(e["quote"], "💤 A direct comparison.")
+        self.assertEqual(text[e["start"] : e["end"]], e["quote"])
+        anchor["end"] = 3
+        with self.assertRaisesRegex(ValueError, "编号"):
+            cycle.neighbors({ref: anchor}, [ref], {ref})
+
     def test_untrusted_terms(self):
         for term in ("x[au]", "x OR y", "https://example.com", "", False):
             with self.assertRaises(ValueError):

@@ -191,7 +191,10 @@ def create_server(*, allow_model_jobs=False, scope=None):
             raise ValueError("Use get_hypothesis for discussion audits.")
         claim = _item(data.get("claims", []), number)
         review = _item(data["audit"]["reviews"], number) if data.get("audit") else None
-        return {**header, "number": number, "claim": claim, "review": review}
+        response = {**header, "number": number, "claim": claim, "review": review}
+        if data.get("loop"):
+            response["revision_context"] = _item(data["loop"]["items"], number)
+        return response
 
     @server.tool(annotations=Readonly)
     def get_evidence(

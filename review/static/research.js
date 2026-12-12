@@ -47,10 +47,9 @@ function loopControls(parent,task){
   const prior=historyJobs.find(x=>x.spec.loop_from===task.id&&x.status==='done')
   if(prior){
     el(controls,'button','查看补检与复审 #'+prior.id).onclick=()=>run(()=>refresh(prior.id,true))
-    return
   }
-  const btn=el(controls,'button','自动补检与复审','primary')
-  const note=el(controls,'small','只运行一轮，处理最多 3 条初审意见。向 PubMed 补检，最多读 6 篇新增摘要、调用模型 3 次，可能产生费用。保留原稿。')
+  const btn=el(controls,'button',prior?'重新补检与复审':'自动补检与复审',prior?'':'primary')
+  const note=el(controls,'small','只运行一轮，处理最多 3 条初审意见。核对同段邻句并向 PubMed 补检，最多读 6 篇新摘要、调用模型 3 次。完稿时将引用编号发至相关文献接口核验。每次提交可能收费。')
   btn.disabled=task.stale||busy||!model||loopPending
   btn.onclick=()=>run(async()=>{
     if(btn.disabled||loopPending)return
@@ -70,10 +69,26 @@ function loopSummary(box,loop){
   const panel=el(box,'section','','loop-summary')
   const head=el(panel,'div','','row')
   el(head,'b','补检与复审 · 第 1 轮')
+  el(head,'a','下载离线复审报告 ↓').href=url('/research/jobs/'+job.id+'/cycle.html')
   el(head,'button','返回初审 #'+loop.source).onclick=()=>run(()=>refresh(loop.source,true))
   const cited=new Set(loop.cited_new)
   el(panel,'div','处理初审意见 '+loop.items.length+' 条 · PubMed 命中 '+loop.total+' 篇 · 新读摘要 '+loop.candidates.length+' 篇 · 新增引用 '+cited.size+' 篇 · 模型调用 '+loop.calls.length+' 次')
+  if(loop.nearby_count!=null){
+    const citedAdjacent=new Set(loop.items.flatMap(i=>i.nearby_refs||[]))
+    el(panel,'div','原论文补读同段邻句 '+loop.nearby_count+' 条 · 引用其中 '+citedAdjacent.size+' 条')
+  }
+  if(loop.verification){
+    const check=loop.verification
+    const ok=check.all_matched&&!Object.keys(check.publication_flags||{}).length
+    const msg=check.error||('完稿时联网匹配 '+(check.counts.match||0)+' / '+Object.keys(check.refs).length+' 条引文'+(ok?'':' · 请在复核页检查来源与出版提示'))
+    el(panel,'b',msg,ok?'':'alert')
+  }
   if(loop.query)el(panel,'div','检索式　'+loop.query,'loop-query')
+  if(loop.initial_query&&loop.initial_query!==loop.query){
+    const q=el(panel,'details','')
+    el(q,'summary','初次检索未成功，已简化检索式')
+    el(q,'div',loop.initial_query,'loop-query')
+  }
   if(loop.candidates.length){
     const links=el(panel,'details','')
     el(links,'summary','查看已读摘要与新增引用')
@@ -291,7 +306,8 @@ function render(){
         const body=e.source==='pmc'
         const where=(body?'正文':'摘要')+'第 '+e.paragraph+' 段 · 句 '+ref.split(':').at(-1)
         const title=[body&&e.section,e.title].filter(Boolean).join(' · ')
-        el(section,'summary',(cited?cited+' 依据 · ':!peer&&verdict?.refs.includes(ref)?'审稿依据 · ':'')+'PMID '+e.pmid+' · '+where+' · '+title,body?'kg-body-ref':'')
+        const label=initial?.nearby_refs?.includes(ref)?'同段补引 · ':initial?.new_refs?.includes(ref)?'新论文 · ':initial?.original_refs?.includes(ref)?'原始引文 · ':''
+        el(section,'summary',label+(cited?cited+' 依据 · ':!peer&&verdict?.refs.includes(ref)?'审稿依据 · ':'')+'PMID '+e.pmid+' · '+where+' · '+title,body?'kg-body-ref':'')
         const quote=el(section,'blockquote',Array.from(e.context).slice(0,e.start).join(''))
         el(quote,'mark',e.quote)
         quote.append(Array.from(e.context).slice(e.end).join(''))
@@ -314,6 +330,7 @@ function render(){
     }
   }else if(view==='复核'){
     verifyControls(box,job)
+    if(d.loop)return
     el(box,'h2','证据更新')
     if(d.baseline)el(box,'button','查看基准版本 #'+d.baseline).onclick=()=>run(()=>refresh(d.baseline,true))
     if(!d.alerts.length)el(box,'p','没有触发来源变更或关联新文献的提示。未触发也不能排除存在新证据。')
@@ -439,6 +456,7 @@ function verifyControls(box,task){
     }
   }
   if(checks.has(task.id))show(checks.get(task.id))
+  else if(data.loop?.verification?.refs)show(data.loop.verification)
   button.onclick=async()=>{
     button.disabled=true
     checks.delete(task.id)

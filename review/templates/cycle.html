@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>{{ job.project }} · 补检与复审 #{{ job.id }}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:36px 24px;max-width:1000px;color:#173339;background:#f7f8f6;font:16px/1.75 system-ui,sans-serif;overflow-wrap:anywhere}
+a{color:#076657;text-underline-offset:3px}
+header{border-top:5px solid #106455;padding:16px 0}
+small,summary,footer{color:#4c6467;font-size:14px}
+h1{font-size:clamp(22px,4vw,32px);line-height:1.33}
+h2{font-size:21px;margin:20px 0 8px}
+h3{font-size:15px;letter-spacing:.04em;color:#176757;margin:18px 0 3px}
+p{margin:.35em 0 1em}
+article,section{margin:20px 0;padding:20px 24px;border:1px solid #d7e2de;background:white;border-radius:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.stats div{border-radius:10px;background:#e4efea;padding:12px 15px;font-size:14px}
+.stats strong{display:block;font-size:26px}
+.status{padding:14px 16px;border-left:4px solid #176757;background:#ecf6f1}
+.warn{background:#fff4e2;border-color:#b26325}
+.ref{display:inline-block;font:13px/1.6 monospace;margin:2px 6px 3px 0;border:1px solid #cfdfdb;padding:4px 9px;border-radius:6px;text-decoration:none}
+article:target,section:target{outline:3px solid #ce8c2e}
+mark{background:#fff0a9}
+blockquote{font:17px/1.6 Georgia,serif;margin:12px 0}
+summary{cursor:pointer}
+code{font-size:13px}
+@media(max-width:550px){body{padding:16px 12px}article,section{padding:12px}}
+@media print{body{background:white;padding:0;font-size:11pt}.stats div,article,section{break-inside:avoid}a{color:inherit}details{display:none}}
+</style>
+{% set d=job.result %}{% set loop=d.loop %}{% set check=loop.get('verification',{}) %}
+<header id="top">
+<small>PMID REVIEW　 /　{{ job.project }}　 /　初审 #{{ loop.source }} → 复审 #{{ job.id }}</small>
+<h1>{{ job.spec.question }}</h1>
+<p>{{ job.finished }}　·　修订 {{ d.model }}　·　复审 {{ d.audit.served_model or d.audit.model }}</p>
+<div class="stats">
+{% for label,n in [('检索命中',loop.total),('新读摘要',loop.candidates|length),('新增引用论文',loop.cited_new|length),('引文匹配',(check.get('counts',{}).get('match',0)|string ~ '/' ~ d.evidence|length) if check.get('counts') else '未完成'),('仍需复核',d.audit.flagged)] %}
+<div>{{ label }}<strong>{{ n }}</strong></div>
+{% endfor %}
+</div>
+</header>
+<div class="status {{ 'warn' if d.audit.flagged or not check.get('all_matched') or check.get('publication_flags') }}">{{ loop.stop }}
+<br><small>引文匹配只核对来源文本和位置。复审结果来自模型，建议改写尚未再次审查。</small></div>
+{% for claim in d.claims %}
+{% set i=loop.index0 %}{% set item=d.loop['items'][i] %}{% set review=d.audit.reviews[i] %}
+<article id="item-{{ i }}">
+<h2>初审第 {{ item.id }} 条　·　{{ review.verdict }}</h2>
+<h3>原文</h3><p>{{ item.original }}</p>
+<h3>初审意见</h3><p>{{ item.reason }}</p>
+<h3>本轮修订</h3><p>{{ claim.text }}</p>
+{% for ref in claim.refs %}
+<a class="ref" href="#ref-{{ ref }}">{{ '同段补引' if ref in item.get('nearby_refs',[]) else '新增论文' if d.evidence[ref].pmid in d.loop.cited_new else '原引文' }} {{ ref }}</a>
+{% endfor %}
+<h3>复审意见</h3><p>{{ review.reason }}</p>
+{% if review.revision %}<div class="status warn"><b>待核实的改写建议</b><br>{{ review.revision }}</div>{% endif %}
+</article>
+{% endfor %}
+<section><h2>检索记录</h2><code>{{ d.loop.query }}</code>
+<p>共调用模型 {{ d.loop.calls|length }} 次。{% if d.loop.nearby_count is defined %}额外核对同段邻句 {{ d.loop.nearby_count }} 条。{% endif %}仅抽查部分摘要，未引用的论文仍可能相关。</p>
+{% for k in d.loop.candidates %}<p><small>{{ '已引用' if k in d.loop.cited_new else '已读未引用' }} · PMID {{ k }}</small><br><a href="https://pubmed.ncbi.nlm.nih.gov/{{ k }}/">{{ d.loop.candidate_titles[k] }}</a></p>{% endfor %}
+</section>
+<h2>引用原句　·　{{ d.evidence|length }} 条</h2>
+{% for ref,e in d.evidence.items() %}
+<section id="ref-{{ ref }}">
+<small>{{ ref }}　·　{{ e.section or '摘要' }}　·　{{ check.get('refs',{}).get(ref,{}).get('status','未核验') }}</small><br>
+<a href="https://pubmed.ncbi.nlm.nih.gov/{{ e.pmid }}/">{{ e.title }}</a>
+{% if e.pmcid %} · <a href="https://europepmc.org/articles/{{ e.pmcid }}">{{ e.pmcid }}</a> · {{ e.license }}{% endif %}
+<blockquote>{{ e.quote }}</blockquote>
+<details><summary>段落上下文及指纹</summary><p>{{ e.context[:e.start] }}<mark>{{ e.quote }}</mark>{{ e.context[e.end:] }}</p><code>SHA-256 {{ e.fulltext_hash or e.abstract_hash }}</code></details>
+{% for c in d.claims %}{% if ref in c.refs %}<a class="ref" href="#item-{{ loop.index0 }}">返回初审第 {{ d.loop['items'][loop.index0].id }} 条 ↑</a>{% endif %}{% endfor %}
+</section>
+{% endfor %}
+<footer>本地研究快照 · 分享前核对原文许可与课题隐私　<a href="#top">回到顶部 ↑</a></footer>
+</html>

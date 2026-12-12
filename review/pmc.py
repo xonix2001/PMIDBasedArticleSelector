@@ -121,6 +121,21 @@ def _select(paras):
     return sorted(chosen.items())
 
 
+def sentence_spans(context):
+    # Keep original Unicode offsets. Avoid splitting common figure and citation abbreviations.
+    start = 0
+    i = 0
+    for end in re.finditer(r"(?<=[.!?。！？])(?=\s)|\Z", context):
+        if re.search(
+            r"\b(?:[Ff]igs?|al|e\.g|i\.e|vs|Eq|Dr|[Nn]o)\.$",
+            context[start : end.start()],
+        ) and end.start() < len(context):
+            continue
+        i += 1
+        yield i, start, end.start()
+        start = end.start() + 1
+
+
 def _passages(paper, info, paras):
     chosen = _select(paras)
     info.update(
@@ -130,31 +145,20 @@ def _passages(paper, info, paras):
     )
     lines = {}
     for n, (section, context) in chosen:
-        # Keep original Unicode offsets. Avoid splitting common figure and citation abbreviations.
-        start = 0
-        i = 0
-        for end in re.finditer(r"(?<=[.!?。！？])(?=\s)|\Z", context):
-            if re.search(
-                r"\b(?:[Ff]igs?|al|e\.g|i\.e|vs|Eq|Dr|[Nn]o)\.$",
-                context[start : end.start()],
-            ) and end.start() < len(context):
-                continue
-            i += 1
-            quote = context[start : end.start()]
+        for i, start, end in sentence_spans(context):
             key = f"{info['pmid']}:body:{n}:{i}"
             lines[key] = {
                 "pmid": info["pmid"],
                 "title": paper["title"],
                 "paragraph": n,
-                "quote": quote,
+                "quote": context[start:end],
                 "start": start,
-                "end": end.start(),
+                "end": end,
                 "context": context,
                 "source": "pmc",
                 "section": section,
                 **{k: info[k] for k in ("pmcid", "license", "fulltext_hash")},
             }
-            start = end.start() + 1
     if lines:
         info.update(status="included", reason="已选取 PMC 正文段落。")
     else:

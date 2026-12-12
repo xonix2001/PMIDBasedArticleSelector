@@ -270,6 +270,7 @@ class TestMCP(unittest.IsolatedAsyncioTestCase):
         )
         _, row = await server.call_tool("get_claim", {**args, "number": 1})
         self.assertEqual((row["claim"], row["review"]), (claim, review))
+        self.assertEqual(row["revision_context"], loop["items"][0])
 
 
 @unittest.skipUnless(

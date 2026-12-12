@@ -88,3 +88,5 @@ $HOME/.local/share/pmid-review-mcp/bin/python -B -m unittest discover -s review 
 ```
 
 每轮最多读取 6 篇新摘要、调用模型 3 次，不会将候选文献写入原课题或启动定时任务。使用新任务编号调用 `task_summary`，检查 `loop.source` 对应的原审稿、`loop.query` 检索式、`loop.total` 命中数、`loop.candidates` 候选 PMID、`loop.items` 原始条目与补证理由、`loop.calls` 调用记录及 `loop.stop` 停止原因。候选文献不一定被最终引用。按 `claims` 数量从 1 开始调用 `get_claim`，对照 `claim` 与 `review`，再将其中的引用编号交给同一任务的 `get_evidence` 核对原句。
+
+补检任务的 `get_claim` 还会返回 revision_context。original_refs 对应原稿，nearby_refs 是从原证据段落补引的句子，new_refs 来自新增论文。仅修订实际引用的句子可在该任务内通过 get_evidence 获取，已删去的初审原句请查询来源任务。task_summary 的 loop.verification 记录完稿时联网复核的结果。旧任务可能没有这些字段。请分别检查来源匹配、出版提示和模型复审判定。

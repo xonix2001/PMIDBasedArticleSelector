@@ -16,16 +16,22 @@ kind 只能是 重点、分歧、方向；分歧必须列出至少两篇结果�
 不得引用旧综述或使用未提供的数据。"""
 
 
+def sentence_spans(para):
+    for i, m in enumerate(
+        re.finditer(r".+?(?:[.!?。！？](?=\s|$)|$)", para, re.DOTALL), 1
+    ):
+        quote = m[0].strip()
+        if not quote:
+            continue
+        start = m.start() + len(m[0]) - len(m[0].lstrip())
+        yield i, start, start + len(quote)
+
+
 def evidence(paper):
     result = {}
     for n, para in enumerate(paper["abstract"].split("\n\n"), 1):
-        for i, m in enumerate(
-            re.finditer(r".+?(?:[.!?。！？](?=\s|$)|$)", para, re.DOTALL), 1
-        ):
-            quote = m[0].strip()
-            if not quote:
-                continue
-            start = m.start() + len(m[0]) - len(m[0].lstrip())
+        for i, start, end in sentence_spans(para):
+            quote = para[start:end]
             key = f"{paper['pmid']}:{n}:{i}"
             result[key] = {
                 "pmid": paper["pmid"],

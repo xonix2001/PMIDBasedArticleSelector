@@ -14,7 +14,7 @@ import pubmed
 import requests
 import research_loop
 import verify
-from flask import abort, g, request, send_file
+from flask import abort, g, make_response, render_template, request, send_file
 from network import digest, fingerprints, network
 from synthesis import SYSTEM, changes, select, synthesize
 
@@ -368,6 +368,18 @@ def register(app, db, get_papers, save, now):
         finally:
             verifying.release()
 
+    @app.get("/research/jobs/<int:jid>/cycle.html")
+    def cycle_report(jid):
+        snapshot = job(jid)
+        if not (snapshot["result"] or {}).get("loop"):
+            abort(404)
+        response = make_response(render_template("cycle.html", job=snapshot))
+        response.headers["Content-Disposition"] = (
+            f'attachment; filename="cycle-{jid}.html"'
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.get("/research/jobs/<int:jid>/evidence.xlsx")
     def export_evidence(jid):
         snapshot = job(jid)
@@ -428,10 +440,28 @@ def register(app, db, get_papers, save, now):
         error = None
         result = None
         try:
-            result = json.dumps(
-                execute(conn, json.loads(row["spec"]), get_papers, save),
-                ensure_ascii=False,
-            )
+            spec = json.loads(row["spec"])
+            report = execute(conn, spec, get_papers, save)
+            if spec.get("loop_from") and report.get("evidence"):
+                try:
+                    check = verify.verify(
+                        {"id": row["id"], "status": "done", "result": report}
+                    )
+                except (
+                    requests.RequestException,
+                    ParseError,
+                    KeyError,
+                    AttributeError,
+                    ValueError,
+                ):
+                    check = {
+                        "all_matched": False,
+                        "error": "联网核验未完成，可在复核页重试",
+                    }
+                report["loop"]["verification"] = check
+                if not check["all_matched"] or check.get("publication_flags"):
+                    report["loop"]["stop"] += "。来源核验存在待处理项，请人工复核"
+            result = json.dumps(report, ensure_ascii=False)
         except (requests.RequestException, ParseError, KeyError):
             error = "文献接口或数据解析失败，请重试"
         except ValueError as exc:

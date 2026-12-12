@@ -108,6 +108,65 @@ class LoopQueueTests(unittest.TestCase):
         row = self.client.get(self.url).json["jobs"][0]
         self.assertEqual((row["status"], row["error"]), ("failed", "证据已变化"))
 
+    def test_verification_failure_preserves_draft(self):
+        self.execute.return_value["evidence"] = {"1:1:1": {"quote": "x"}}
+        self.execute.return_value["loop"]["stop"] = "一轮结束"
+        with patch(
+            "research.verify.verify", side_effect=ValueError("bad input")
+        ) as check:
+            response = self.client.post(self.url, json={"loop_from": 2})
+            self.step()
+            check.assert_called_once()
+        data = self.client.get(f"/research/jobs/{response.json['id']}?project=A").json
+        self.assertEqual(data["status"], "done")
+        loop = data["result"]["loop"]
+        self.assertFalse(loop["verification"]["all_matched"])
+        self.assertIn("人工复核", loop["stop"])
+
+    def test_offline_report_is_scoped_and_escapes_untrusted_text(self):
+        snapshot = self.execute.return_value
+        snapshot.update(
+            model="mock",
+            evidence={
+                "1:1:1": {
+                    "pmid": "1",
+                    "title": "<script>bad()</script>",
+                    "paragraph": 1,
+                    "context": "quote",
+                    "quote": "quote",
+                    "start": 0,
+                    "end": 5,
+                }
+            },
+            audit={
+                "reviews": [{"verdict": "支持", "reason": "ok", "revision": ""}],
+                "flagged": 0,
+                "model": "mock",
+            },
+            loop={
+                "source": 2,
+                "stop": "completed",
+                "total": 0,
+                "calls": [],
+                "candidates": [],
+                "items": [{"id": 1, "original": "initial", "reason": "check"}],
+            },
+        )
+        with patch(
+            "research.verify.verify",
+            return_value={"all_matched": True, "counts": {"match": 1}},
+        ):
+            r = self.client.post(self.url, json={"loop_from": 2})
+            self.step()
+        path = f"/research/jobs/{r.json['id']}/cycle.html"
+        self.assertEqual(self.client.get(path + "?project=B").status_code, 404)
+        response = self.client.get(path + "?project=A")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("attachment", response.headers["Content-Disposition"])
+        self.assertNotIn(b"<script>", response.data)
+        self.assertIn(b"&lt;script&gt;", response.data)
+        self.assertIn(b'href="#ref-1:1:1"', response.data)
+
     def test_model_changed_after_enqueue(self):
         self.assertEqual(
             self.client.post(self.url, json={"loop_from": 2}).status_code, 202
