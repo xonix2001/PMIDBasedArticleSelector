@@ -1,0 +1,48 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;color:#173b36;background:#f5f7ef;font:16px/1.7 system-ui,sans-serif}
+header{background:#fff;border-bottom:1px solid #dce5dd}
+nav,main,footer{width:min(1160px,92%);margin:auto}
+nav,.buttons,.bar,#tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav,.bar{justify-content:space-between}
+nav{height:76px;font-size:14px}
+b{font-size:21px;letter-spacing:-.5px}
+i{display:inline-block;background:#095f52;color:#c9f693;font:normal 24px/36px system-ui;text-align:center;border-radius:9px;width:36px;margin-right:6px}
+main{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:6vh 0;min-height:73vh}
+section{width:47%;min-width:0}
+small,.muted,footer{color:#556c63;font-size:14px}
+small{letter-spacing:2px;font-weight:650}
+h1{font-size:clamp(34px,4.3vw,64px);letter-spacing:-2px;line-height:1.23;margin:22px 0}
+h2{line-height:1.4;font-size:24px}
+p{color:#47625a}
+a{color:#086357;text-decoration:none;font-weight:600}
+button,input,textarea{font:inherit;font-size:14px;border:1px solid #ccd9d0;border-radius:9px;background:white;padding:10px 16px;color:#17443c;cursor:pointer}
+textarea,input{cursor:text}
+button:hover,.active{background:#e3f4e3;border-color:#43816c}
+.primary{background:#086357;color:#fff;border-color:#086357}
+.primary:hover{background:#184338}
+.buttons a{margin-left:12px;font-size:14px}
+.card{padding:50px 12%;background:white;border:1px solid #d9e6db;border-radius:24px;text-align:center;box-shadow:0 18px 54px #153f2d0b}
+.icon{border-radius:50%;background:#e5f4d6;width:66px;margin:auto;font:36px/66px system-ui}
+.card button{width:100%;margin-top:10px;font-weight:bold;padding:14px}
+footer{border-top:1px solid #cedcd3;padding:24px 0}
+#workspace{width:100%}
+#title{overflow-wrap:anywhere}
+progress{width:100%;height:8px;accent-color:#087358;margin-bottom:18px}
+.grid{background:white;display:grid;grid-template-columns:33% 67%;border-radius:16px;border:1px solid #dce5dd;overflow:hidden;margin-top:18px}
+aside{max-height:75vh;overflow:auto;border-right:1px solid #dce5dd}
+aside button{display:block;text-align:left;width:100%;border-radius:0;border:0;border-bottom:1px solid #e2e9df;padding:18px;font-size:16px;overflow-wrap:anywhere}
+aside small{display:block;font-size:12px;letter-spacing:0}
+article{padding:24px;overflow-wrap:anywhere}
+article p{white-space:pre-line;max-height:40vh;overflow:auto;color:#263d37}
+textarea{width:100%;resize:vertical}
+@media(max-width:760px){
+main{padding:30px 0;gap:30px}
+section{width:100%}
+.card{padding:24px}
+.grid{display:block}
+aside{max-height:190px;border-bottom:1px solid #cedcd3}
+button{padding:9px 11px}
+#tabs{gap:5px}
+article{padding:16px}
+}

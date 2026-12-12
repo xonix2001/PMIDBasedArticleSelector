@@ -28,8 +28,9 @@ class PmidFilter:
         if base_df is None:
             base_df = self.df_filtered
         custom_filter_multiplier = custom_filter_percentage / 100.0
-        sum_F = base_df['Crossref-Cites'].sum()
-        self.df_final = base_df[base_df['Crossref-Cites'] >= sum_F * custom_filter_multiplier]
+        counts = pd.to_numeric(base_df['Crossref-Cites'], errors='coerce')
+        sum_F = counts.sum()
+        self.df_final = base_df[counts >= sum_F * custom_filter_multiplier]
         return self.df_final
     
     def output_result(self, df_to_output):

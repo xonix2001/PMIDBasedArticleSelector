@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PMID Review · 文献初筛</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="review.js"></script>
+</head>
+<body>
+<header><nav><b><i>◫</i> PMID Review</b><a href="https://github.com/xonix2001/PMIDBasedArticleSelector" target="_blank" rel="noreferrer">GitHub ↗</a></nav></header>
+<main>
+<section id="intro">
+<small>PUBMED　 /　 文献初筛</small>
+<h1>把待阅清单，变成<br>有据可查的选择。</h1>
+<p>逐篇阅读摘要，记录纳入或排除的理由。<br>文献与笔记只在当前浏览器中处理。</p>
+<div class="buttons"><button id="demo">体验示例</button><a href="https://pubmed.ncbi.nlm.nih.gov/" target="_blank" rel="noreferrer">前往 PubMed ↗</a></div>
+</section>
+<section id="upload">
+<div class="card">
+<div class="icon">⇧</div>
+<h2>打开文献文件</h2>
+<p>在 PubMed 选择 Send to → Citation manager → Create file，或打开本站保存的进度文件。</p>
+<button id="open" class="primary">选择文件</button>
+<input type="file" id="file" accept=".nbib,.json,.txt" hidden>
+<p class="muted">支持 .nbib 和进度 .json · 最高 20 MB</p>
+</div>
+</section>
+<section hidden id="workspace">
+<div class="bar"><h2 id="title"></h2><div class="buttons"><button id="reset">换一批</button><button id="csv">导出 CSV</button><button class="primary" id="save">保存进度</button></div></div>
+<p class="muted" id="info"></p>
+<progress id="progress" max="1" value="0"></progress>
+<div class="bar"><div id="tabs"></div><input id="search" type="search" placeholder="标题、期刊或 PMID" aria-label="搜索文献"></div>
+<div class="grid"><aside id="list"></aside><article id="detail"></article></div>
+</section>
+</main>
+<footer>关闭页面前请保存进度。在线版不保存文件，重新打开进度文件即可继续。<br>需要批量检索、翻译或 Excel 导出？<a href="PMID-Review.zip" download>下载本地版 ZIP ↓</a></footer>
+</body></html>

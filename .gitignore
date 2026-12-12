@@ -1,1 +1,4 @@
 pmid_selector_config.json
+.venv/
+__pycache__/
+*.sqlite3*

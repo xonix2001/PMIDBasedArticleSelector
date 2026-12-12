@@ -1,0 +1,44 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f4;color:#192f35;font:15px/1.6 system-ui,sans-serif}
+main,nav{width:min(1180px,94%);margin:auto}
+header{background:#123b3e;color:white}
+nav,.row,form,#tabs,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav{padding:14px 0}
+strong{font-size:19px;letter-spacing:.4px}
+nav span{color:#b7d5ce;margin-right:auto;font-size:13px}
+nav select{max-width:200px}
+.row{justify-content:space-between}
+button,input,select,textarea,#export{font:inherit;font-size:14px;padding:9px 14px;cursor:pointer;background:white;border:1px solid #ccd8d4;color:#234945;border-radius:8px}
+button:hover,#export:hover{border-color:#178573;background:#e6f6ef;color:#18463f}
+button:disabled{opacity:.5}
+a,summary{color:#096d64;cursor:pointer;text-decoration:none}
+h1{font-size:28px}
+form,.grid{background:white;border:1px solid #d9e1df;border-radius:14px;overflow:hidden}
+form{padding:14px}
+textarea,input{cursor:text}
+textarea{resize:vertical;flex:1;min-width:160px;width:100%;display:block}
+.primary,#tabs .active{background:#126d60;color:white;border-color:#126d60}
+small,details,#example{font-size:13px;color:#59706e}
+#example,#tabs button{background:transparent;border:none;padding:7px}
+#example{color:#096d64}
+details{margin:4px 0 16px;overflow-wrap:anywhere}
+#runs{max-height:220px;overflow:auto}
+#runs button{padding:3px 8px;margin-right:10px}
+#message,.alert{color:#9e431d}
+#filter{width:260px}
+.grid{display:grid;grid-template-columns:33% 67%;margin:14px 0 36px;min-height:340px}
+aside{border-right:1px solid #dae3df;max-height:75vh;overflow:auto;background:#fcfdfc}
+aside button{display:block;width:100%;border:0;border-bottom:1px solid #e4ebe8;text-align:left;border-radius:0;padding:18px;overflow-wrap:anywhere}
+aside .active{background:#e3f3ee;box-shadow:inset 4px 0 #148574}
+aside b{display:block;margin:6px 0;color:#183338;font-size:16px}
+article{padding:26px 32px;overflow-wrap:anywhere}
+h2{font:600 26px/1.3 Georgia,serif;margin:12px 0}
+#abstract{white-space:pre-line;font:17px/1.65 Georgia,serif;max-height:42vh;overflow:auto}
+.actions{margin-top:12px}
+.actions button:nth-child(3){color:#9e431d}
+@media(max-width:750px){
+nav span{display:none}nav strong{width:100%}
+.grid{display:block}aside{max-height:220px;border-bottom:1px solid #ccd8d4}
+article{padding:18px}h2{font-size:22px}#query{flex-basis:100%;order:3}
+#tabs,.actions{gap:4px}#filter{width:100%}#tabs button{font-size:13px}
+}
