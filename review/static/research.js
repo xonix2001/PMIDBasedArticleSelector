@@ -31,6 +31,7 @@ function spec(ai){
   return {ai,question:$('question').value,query:$('query').value,limit:Number($('limit').value)}
 }
 function jobLabel(spec){
+  if(spec.loop_from)return '补检与复审 · 初审 #'+spec.loop_from
   if(spec.audit&&spec.fulltext_from)return '讨论审查 · 全文图谱 #'+spec.audit+' '+(spec.reviewer||'')
   if(spec.fulltext_from)return '全文增强 · 摘要图谱 #'+spec.fulltext_from
   if(spec.audit&&spec.evidence)return '讨论审查 · 图谱 #'+spec.audit+' '+(spec.reviewer||'')
@@ -39,6 +40,53 @@ function jobLabel(spec){
   if(spec.audit)return '审稿 #'+spec.audit+' '+(spec.reviewer||'')
   return spec.ai?'综述':'文献脉络'
 }
+let loopPending=false
+function loopControls(parent,task){
+  if(task.spec.loop_from||task.result.loop||!task.result.audit?.flagged)return
+  const controls=el(parent,'div','','loop-controls')
+  const prior=historyJobs.find(x=>x.spec.loop_from===task.id&&x.status==='done')
+  if(prior){
+    el(controls,'button','查看补检与复审 #'+prior.id).onclick=()=>run(()=>refresh(prior.id,true))
+    return
+  }
+  const btn=el(controls,'button','自动补检与复审','primary')
+  const note=el(controls,'small','只运行一轮，处理最多 3 条初审意见。向 PubMed 补检，最多读 6 篇新增摘要、调用模型 3 次，可能产生费用。保留原稿。')
+  btn.disabled=task.stale||busy||!model||loopPending
+  btn.onclick=()=>run(async()=>{
+    if(btn.disabled||loopPending)return
+    btn.disabled=loopPending=true
+    try{
+      const result=await api('/research/jobs',{loop_from:task.id})
+      note.textContent='已提交任务 #'+result.id
+      await refresh(result.id,true)
+    }finally{
+      loopPending=false
+      btn.disabled=busy||!model
+    }
+  })
+}
+
+function loopSummary(box,loop){
+  const panel=el(box,'section','','loop-summary')
+  const head=el(panel,'div','','row')
+  el(head,'b','补检与复审 · 第 1 轮')
+  el(head,'button','返回初审 #'+loop.source).onclick=()=>run(()=>refresh(loop.source,true))
+  const cited=new Set(loop.cited_new)
+  el(panel,'div','处理初审意见 '+loop.items.length+' 条 · PubMed 命中 '+loop.total+' 篇 · 新读摘要 '+loop.candidates.length+' 篇 · 新增引用 '+cited.size+' 篇 · 模型调用 '+loop.calls.length+' 次')
+  if(loop.query)el(panel,'div','检索式　'+loop.query,'loop-query')
+  if(loop.candidates.length){
+    const links=el(panel,'details','')
+    el(links,'summary','查看已读摘要与新增引用')
+    for(const id of loop.candidates){
+      const row=el(links,'p','')
+      el(row,'b',cited.has(id)?'已引用　':'已读未引用　')
+      link(row,id,['PMID '+id,loop.candidate_titles?.[id]].filter(Boolean).join(' · '))
+    }
+  }
+  el(panel,'b','停止原因　'+loop.stop)
+  el(panel,'small','下方对照初审原文与本轮建议，修订内容尚需人工复核。')
+}
+
 function auditControls(parent,task,discussion){
   const controls=el(parent,'div','','actions')
   const chooser=el(controls,'select','')
@@ -107,9 +155,10 @@ async function refresh(id,fill=false,poll=false){
   // An unrelated job can finish while the reader is verifying this snapshot.
   if(poll&&job.status==='done'&&previous?.id===job.id&&previous.status==='done'&&view==='复核')return
   if(!job.result){
-    const source=job.spec.audit||job.spec.fulltext_from||job.spec.evidence_from
+    const source=job.spec.loop_from||job.spec.audit||job.spec.fulltext_from||job.spec.evidence_from
     if(job.error&&source){
-      const label=job.spec.fulltext_from||(job.spec.audit&&job.spec.evidence)?'返回证据图谱 #':'返回原稿 #'
+      const graphSource=job.spec.fulltext_from||(job.spec.audit&&job.spec.evidence)
+      const label=job.spec.loop_from?'返回初审 #':graphSource?'返回证据图谱 #':'返回原稿 #'
       el($('status'),'button',label+source).onclick=()=>run(()=>refresh(source,true))
     }
     return
@@ -121,14 +170,16 @@ async function refresh(id,fill=false,poll=false){
   $('download').href=url('/research/jobs/'+id)
   $('stats').replaceChildren()
   const k=d.knowledge
-  const stats=k
+  const stats=d.loop
+    ? [['初审待复核',d.loop.items.length],['补检命中',d.loop.total],['新读摘要',d.loop.candidates.length],['仍需复核',d.audit?.flagged??'—']]
+    : k
     ? [['课题文献',d.graph.nodes.length],['本轮研究',k.studies.length],['待检验假设',k.hypotheses.length],['证据原句',Object.keys(k.evidence).length]]
     : [['课题文献',d.graph.nodes.length],['新增',d.added.length],['元数据或决定变化',d.changed.length],['待复核结论',d.alerts.length]]
   for(const [name,n] of stats){
     el(el($('stats'),'div',name),'b',n)
   }
   flaggedOnly=false
-  view=k?'证据图谱':d.claims?'综述':d.alerts.length?'复核':'脉络'
+  view=k?'证据图谱':d.loop||d.claims?'综述':d.alerts.length?'复核':'脉络'
   render()
 }
 function render(){
@@ -136,24 +187,27 @@ function render(){
   box.replaceChildren()
   $('tabs').replaceChildren()
   const firstTab=d.knowledge?'证据图谱':'综述'
-  for(const name of [firstTab,'脉络','主动学习','复核']){
-    const label=name===firstTab&&d.knowledge?.fulltext?'全文增强图谱':name
+  const tabs=d.loop?[firstTab,'复核']:[firstTab,'脉络','主动学习','复核']
+  for(const name of tabs){
+    const label=name===firstTab&&d.loop?'补检与复审':name===firstTab&&d.knowledge?.fulltext?'全文增强图谱':name
     const b=el($('tabs'),'button',label,view===name?'active':'')
     b.onclick=()=>{view=name;render()}
   }
-  if(d.retrieval){
+  if(d.retrieval&&!d.loop){
     const r=d.retrieval
     el(box,'small','PubMed 命中 '+r.total+' · 请求 '+r.requested+' · 未返回 '+r.missing.length+(r.total>r.requested?' · 仅覆盖部分结果':''),r.missing.length||r.total>r.requested?'alert':'')
   }
-  const nodes=new Map(g.nodes.map(n=>[n.pmid,n]))
+  const nodes=new Map(g?.nodes?.map(n=>[n.pmid,n]))
   if(view==='证据图谱')return renderKnowledge(box,job)
   if(view==='综述'){
-    if(!d.claims)return el(box,'p','这次只生成了图谱。选择历史综述或点击「生成 AI 综述」。')
+    if(!d.claims&&!d.loop)return el(box,'p','这次只生成了图谱。选择历史综述或点击「生成 AI 综述」。')
     el(box,'h2',job.spec.question)
-    el(box,'small',d.model+' · 可用摘要 '+d.eligible+' 篇 · 送审 '+d.sample.length+' 篇 · 引用 '+new Set(Object.values(d.evidence).map(e=>e.pmid)).size+' 篇'+(d.reused?' · 复用 #'+d.reused:''))
-    el(box,'p','仅基于本轮抽样摘要。原句位置已核对，结论的含义与适用范围仍需复核。','alert')
-    if(!d.claims.length)el(box,'p','本次没有生成可定位的结论。')
-    if(job.spec.ai&&!job.spec.audit&&!job.spec.evidence_from&&d.sample?.length){
+    if(d.loop)loopSummary(box,d.loop)
+    else el(box,'small',d.model+' · 可用摘要 '+d.eligible+' 篇 · 送审 '+d.sample.length+' 篇 · 引用 '+new Set(Object.values(d.evidence).map(e=>e.pmid)).size+' 篇'+(d.reused?' · 复用 #'+d.reused:''))
+    if(!d.loop)el(box,'p','原句位置已核对，结论的含义与适用范围仍需复核。','alert')
+    if(!d.claims?.length)el(box,'p','本次没有生成可定位的结论。')
+    if(d.loop&&!d.claims?.length)return
+    if(!d.loop&&!job.spec.loop_from&&job.spec.ai&&!job.spec.audit&&!job.spec.evidence_from&&d.sample?.length){
       const controls=el(box,'div','','actions')
       const extract=el(controls,'button','从本稿构建证据图谱')
       extract.disabled=busy||!model
@@ -171,13 +225,13 @@ function render(){
       const summary=el(box,'section','','audit')
       const name=audit.served_model&&audit.served_model!==audit.model?audit.model+' → '+audit.served_model:audit.model
       el(summary,'b',name+' · 已审 '+audit.reviews.length+' 条 · 建议复核 '+audit.flagged+' 条')
-      el(summary,'p','审稿模型只看到结论、引用原句与所在摘要段落。判定和改写建议均需人工确认，原稿保持不变。')
+      el(summary,'p','审稿模型仅核对结论、引用原句与所在段落。判定和改写建议均需人工确认，原稿保持不变。')
       const controls=el(summary,'div','','actions')
       if(audit.flagged||peer?.result.audit.flagged){
         el(controls,'button',flaggedOnly?'显示全部':'仅看需复核项').onclick=()=>{flaggedOnly=!flaggedOnly;render()}
       }
-      el(controls,'button','返回原稿 #'+audit.source).onclick=()=>run(()=>refresh(audit.source,true))
-      const peers=historyJobs.filter(x=>x.id!==job.id && x.spec.audit===audit.source && x.status==='done')
+      if(!d.loop)el(controls,'button','返回原稿 #'+audit.source).onclick=()=>run(()=>refresh(audit.source,true))
+      const peers=d.loop?[]:historyJobs.filter(x=>!x.spec.loop_from&&x.id!==job.id && x.spec.audit===audit.source && x.status==='done')
       if(peers.length){
         const choose=el(controls,'select','')
         choose.setAttribute('aria-label','对照审稿版本')
@@ -199,7 +253,8 @@ function render(){
         }
       }
       if(audit.usage?.total_tokens)el(controls,'small','本次审稿 '+audit.usage.total_tokens+' tokens')
-    }else if(d.claims.length&&reviewer){
+      loopControls(summary,job)
+    }else if(!d.loop&&d.claims.length&&reviewer){
       auditControls(box,job,false)
     }
     for(const [index,claim] of d.claims.entries()){
@@ -208,7 +263,17 @@ function render(){
       if(verdict&&flaggedOnly&&verdict.verdict==='支持'&&(!second||second.verdict==='支持'))continue
       const row=el(box,'article','')
       el(row,'b',(index+1)+' · '+claim.kind)
-      el(row,'p',claim.text)
+      const initial=d.loop?.items[index]
+      if(initial){
+        const comparison=el(row,'div','','loop-pair')
+        const old=el(comparison,'div','')
+        el(old,'b','初审原文 · 第 '+initial.id+' 条')
+        el(old,'p',initial.original)
+        el(old,'small','初审意见　'+initial.reason)
+        const current=el(comparison,'div','')
+        el(current,'b','本轮修订')
+        el(current,'p',claim.text)
+      }else el(row,'p',claim.text)
       if(second&&second.verdict!==verdict.verdict)el(row,'strong','两次审稿判定不同','alert')
       for(const [review,version] of [[verdict,job],[second,peer]]){
         if(!review)continue
@@ -223,11 +288,19 @@ function render(){
       for(const ref of claim.refs){
         const e=d.evidence[ref],section=el(row,'details','')
         const cited=peer?[[verdict,job],[second,peer]].filter(([v])=>v.refs.includes(ref)).map(([,x])=>'#'+x.id).join(' '):''
-        el(section,'summary',(cited?cited+' 依据 · ':!peer&&verdict?.refs.includes(ref)?'审稿依据 · ':'')+'PMID '+e.pmid+' · 摘要第 '+e.paragraph+' 段 · '+e.title)
+        const body=e.source==='pmc'
+        const where=(body?'正文':'摘要')+'第 '+e.paragraph+' 段 · 句 '+ref.split(':').at(-1)
+        const title=[body&&e.section,e.title].filter(Boolean).join(' · ')
+        el(section,'summary',(cited?cited+' 依据 · ':!peer&&verdict?.refs.includes(ref)?'审稿依据 · ':'')+'PMID '+e.pmid+' · '+where+' · '+title,body?'kg-body-ref':'')
         const quote=el(section,'blockquote',Array.from(e.context).slice(0,e.start).join(''))
         el(quote,'mark',e.quote)
         quote.append(Array.from(e.context).slice(e.end).join(''))
-        link(section,e.pmid,'核对 PubMed ↗')
+        const links=el(section,'div','','kg-tools')
+        if(body){
+          pmcLink(links,e)
+          if(e.license)el(links,'small',e.license)
+        }
+        link(links,e.pmid,'核对 PubMed ↗')
       }
     }
   }else if(view==='主动学习'){

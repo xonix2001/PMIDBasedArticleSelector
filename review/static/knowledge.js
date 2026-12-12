@@ -197,6 +197,7 @@ function renderKnowledge(box, task){
       el(controls,'button','复核假设 '+item.id+' 的讨论').onclick=()=>inspect(item.id-1)
     }
     if(audit.usage?.total_tokens)el(controls,'small','审查耗用 '+audit.usage.total_tokens+' tokens')
+    loopControls(summary,task)
   }else if(reviewer){
     auditControls(graph,task,true)
   }

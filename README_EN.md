@@ -18,6 +18,8 @@ Evidence tasks extract seven fields per paper and link proposed hypotheses to so
 
 [Full text enrichment](review/README.md#从摘要图谱核对开放正文) adds selected CC BY and CC0 PMC passages to an existing evidence graph. Inspect coverage and source sentences, then use `review/verify.py` to check a saved job against current public records without making model calls. Matching quotations alone cannot establish that a conclusion follows.
 
+[One research cycle](review/README.md#自主补检与复审) revisits up to three flagged statements, searches PubMed, reads up to six new abstracts, revises the claims and runs a fresh review. Each run uses at most three model calls. The report distinguishes papers read from papers cited.
+
 The local workspace supports PubMed searches, PMID lists, project history, publication alerts, Crossref counts, optional translation and Excel export. It does not sync with the browser edition. Use Python 3.11+ and uv in the repository root.
 
 ```bash

@@ -63,6 +63,7 @@ class TestMCP(unittest.IsolatedAsyncioTestCase):
             ("evidence", "evidence_from"),
             ("audit", "audit"),
             ("fulltext", "fulltext_from"),
+            ("loop", "loop_from"),
         ]:
             _, result = await server.call_tool(
                 "submit_model_job", {"project": "Sleep", "source_id": 2, "kind": kind}
@@ -227,3 +228,86 @@ class TestMCP(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (out["tasks"][0]["kind"], out["tasks"][0]["source"]), ("audit", 22)
         )
+
+    @patch("mcp_server._request")
+    async def test_loop_summary_and_review(self, request):
+        from mcp_server import create_server
+
+        server = create_server()
+        loop = {
+            "source": 4,
+            "query": "sleep",
+            "total": 20,
+            "candidates": ["101"],
+            "stop": "结束",
+            "items": [{"id": 3, "original": "旧结论", "reason": "复核依据"}],
+            "calls": [],
+        }
+        claim = {"text": "补证结论", "refs": ["101:1:1"]}
+        review = {
+            "id": 1,
+            "verdict": "支持",
+            "reason": "原文一致",
+            "refs": ["101:1:1"],
+            "revision": "",
+        }
+        request.return_value = {
+            "id": 13,
+            "spec": {"audit": 2, "loop_from": 4},
+            "created": "test",
+            "status": "done",
+            "stale": False,
+            "result": {
+                "loop": loop,
+                "claims": [claim],
+                "audit": {"reviews": [review], "scope": "claims"},
+            },
+        }
+        args = {"project": "Sleep", "job_id": 13}
+        _, summary = await server.call_tool("task_summary", args)
+        self.assertEqual(
+            (summary["kind"], summary["source"], summary["loop"]), ("loop", 4, loop)
+        )
+        _, row = await server.call_tool("get_claim", {**args, "number": 1})
+        self.assertEqual((row["claim"], row["review"]), (claim, review))
+
+
+@unittest.skipUnless(
+    importlib.util.find_spec("requests"),
+    "Install base review dependencies for the CLI test",
+)
+class TestLoopCLI(unittest.TestCase):
+    def test_submit_loop(self):
+        import agent
+
+        with (
+            patch.object(sys, "argv", ["agent.py", "Sleep", "--loop-from", "4"]),
+            patch.object(agent.requests, "request") as mock,
+        ):
+            mock.return_value.json.side_effect = [{"id": 13}, {"status": "done"}]
+            self.assertEqual(agent.main(), {"status": "done"})
+            submit, poll = mock.call_args_list
+            self.assertEqual(submit.args[0], "POST")
+            self.assertEqual(submit.kwargs["json"], {"loop_from": 4})
+            self.assertEqual(
+                poll.args, ("GET", "http://127.0.0.1:5186/research/jobs/13")
+            )
+
+    def test_invalid_loop_flags_never_submit(self):
+        import agent
+
+        for flags in (
+            ["0"],
+            ["-1"],
+            ["4", "--watch"],
+            ["4", "--query", "other"],
+            ["4", "--limit", "3"],
+        ):
+            with (
+                patch.object(sys, "argv", ["agent.py", "Sleep", "--loop-from", *flags]),
+                patch.object(sys, "stderr"),
+                patch.object(agent.requests, "request") as mock,
+                self.assertRaises(SystemExit),
+            ):
+                agent.main()
+            mock.assert_not_called()

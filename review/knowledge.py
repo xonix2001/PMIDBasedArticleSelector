@@ -352,6 +352,7 @@ def original(conn, project, jid):
     if (
         not spec.get("ai")
         or spec.get("audit")
+        or spec.get("loop_from")
         or spec.get("evidence")
         or not report.get("sample")
     ):

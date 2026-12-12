@@ -50,7 +50,9 @@ def _request(project, job_id=None, body=None):
 
 def _header(job):
     spec = job["spec"]
-    if spec.get("audit"):
+    if spec.get("loop_from"):
+        kind, source = "loop", spec["loop_from"]
+    elif spec.get("audit"):
         kind, source = "audit", spec["audit"]
     elif spec.get("fulltext_from"):
         kind, source = "fulltext", spec["fulltext_from"]
@@ -112,18 +114,18 @@ def create_server(*, allow_model_jobs=False, scope=None):
 
     @server.tool(annotations=Readonly)
     def task_summary(project: Project, job_id: JobID) -> dict[str, Any]:
-        """Read task status and per-study fulltext coverage. For discussion audits use get_hypothesis. Numbering starts at one."""
+        """Read task status, fulltext coverage and loop details. Use get_claim for loop results and get_hypothesis for discussion audits."""
         job = request(project, job_id)
         header = {
             **_header(job),
             "stale": job["stale"],
-            "question": job["spec"]["question"],
+            "question": job["spec"].get("question"),
         }
         if job["status"] != "done":
             return {**header, "error": job.get("error")}
         data = job["result"]
         graph = data.get("knowledge", {})
-        audit = data.get("audit", {})
+        audit = data.get("audit") or {}
         return {
             **header,
             "model": audit.get("served_model")
@@ -131,7 +133,10 @@ def create_server(*, allow_model_jobs=False, scope=None):
             or graph.get("served_model")
             or graph.get("model")
             or data.get("model"),
-            "project_papers": len(data["graph"]["nodes"]),
+            "project_papers": len(data["graph"]["nodes"])
+            if data.get("graph")
+            else None,
+            "loop": data.get("loop"),
             "sample": data.get("sample", []),
             "studies": [
                 {"pmid": p["pmid"], "kind": p["kind"]} for p in graph.get("studies", [])
@@ -180,7 +185,7 @@ def create_server(*, allow_model_jobs=False, scope=None):
 
     @server.tool(annotations=Readonly)
     def get_claim(project: Project, job_id: JobID, number: Position) -> dict[str, Any]:
-        """Read one synthesis claim and, on audit tasks, its verdict, proposed revision and refs."""
+        """Read one synthesis or loop claim with any audit verdict, revision and refs. Numbering starts at one."""
         header, data = result(project, job_id)
         if _audit_scope(data) == "discussion":
             raise ValueError("Use get_hypothesis for discussion audits.")
@@ -248,13 +253,14 @@ def create_server(*, allow_model_jobs=False, scope=None):
         def submit_model_job(
             project: Project,
             source_id: JobID,
-            kind: Literal["evidence", "audit", "fulltext"],
+            kind: Literal["evidence", "audit", "fulltext", "loop"],
         ) -> dict[str, Any]:
-            """Queue a potentially billable task. Extract evidence from a synthesis, audit claims/discussions, or enrich a plain abstract evidence graph with PMC text (up to 8 studies plus one comparison call). Poll task_summary with the new id."""
+            """Queue a potentially billable task. Extract evidence from a synthesis, audit claims/discussions, or enrich a plain abstract evidence graph with PMC text (up to 8 studies plus one comparison call). A loop starts from an audit, reads at most 6 new abstracts and uses at most 3 model calls. Poll task_summary with the new id."""
             key = {
                 "evidence": "evidence_from",
                 "audit": "audit",
                 "fulltext": "fulltext_from",
+                "loop": "loop_from",
             }[kind]
             return {"job_id": request(project, body={key: source_id})["id"]}
 
@@ -267,7 +273,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--allow-model-jobs",
         action="store_true",
-        help="Enable paid evidence, fulltext and audit tasks.",
+        help="Enable paid evidence, fulltext, audit and loop tasks.",
     )
     args = parser.parse_args()
     create_server(allow_model_jobs=args.allow_model_jobs, scope=args.project).run(

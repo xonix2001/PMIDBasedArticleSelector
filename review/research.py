@@ -12,6 +12,7 @@ import fulltext
 import knowledge
 import pubmed
 import requests
+import research_loop
 import verify
 from flask import abort, g, request, send_file
 from network import digest, fingerprints, network
@@ -84,6 +85,7 @@ def previous(conn, project, question, ai=False, *, evidence=False):
         spec = json.loads(r["spec"])
         if (
             spec.get("audit")
+            or spec.get("loop_from")
             or spec.get("fulltext_from")
             or bool(spec.get("evidence")) != evidence
         ):
@@ -94,6 +96,10 @@ def previous(conn, project, question, ai=False, *, evidence=False):
 
 
 def execute(conn, spec, get_papers, save):
+    if spec.get("loop_from"):
+        if spec["model"] != os.getenv("REVIEW_MODEL"):
+            raise ValueError("任务模型配置已改变，请重新提交")
+        return research_loop.execute(conn, g.project, spec, get_papers())
     if spec.get("audit"):
         _, report = audit.source(conn, g.project, spec["audit"])
         return {
@@ -238,7 +244,30 @@ def register(app, db, get_papers, save, now):
         if request.method == "POST":
             try:
                 body = request.get_json()
-                if isinstance(body, dict) and "fulltext_from" in body:
+                if isinstance(body, dict) and "loop_from" in body:
+                    jid = body["loop_from"]
+                    if (
+                        set(body) != {"loop_from"}
+                        or type(jid) is not int
+                        or not 0 < jid < 2**63
+                        or not os.getenv("REVIEW_MODEL", "").strip()
+                    ):
+                        return {"error": "请只提交原审稿编号并确保已配置模型"}, 400
+                    try:
+                        original, _ = research_loop.source(
+                            conn, g.project, jid, get_papers()
+                        )
+                    except ValueError as exc:
+                        return {"error": str(exc)}, 400
+                    spec = {
+                        "loop_from": jid,
+                        "model": os.environ["REVIEW_MODEL"],
+                        "question": original["question"],
+                        "query": "",
+                        "ai": True,
+                        "limit": 6,
+                    }
+                elif isinstance(body, dict) and "fulltext_from" in body:
                     if set(body) != {"fulltext_from"} or not os.getenv("REVIEW_MODEL"):
                         return {"error": "请只提交摘要图谱编号并确保已配置模型"}, 400
                     try:
@@ -356,6 +385,7 @@ def register(app, db, get_papers, save, now):
         if (
             not isinstance(body, dict)
             or "audit" in body
+            or "loop_from" in body
             or "fulltext_from" in body
             or "evidence_from" in body
             or (body.get("evidence") and body.get("ai") is not True)

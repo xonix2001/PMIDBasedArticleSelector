@@ -13,7 +13,7 @@ def main():
     parser.add_argument("project")
     parser.add_argument("--question", default="")
     parser.add_argument("--query", default="")
-    parser.add_argument("--limit", type=int, default=8)
+    parser.add_argument("--limit", type=int)
     parser.add_argument("--ai", action="store_true")
     parser.add_argument("--reviewer", help="Select a configured reviewer with --audit")
     parser.add_argument("--timeout", type=int, default=600)
@@ -21,6 +21,11 @@ def main():
     mode.add_argument("--watch", action="store_true")
     mode.add_argument("--stop-watch", action="store_true")
     mode.add_argument("--job", type=int)
+    mode.add_argument(
+        "--loop-from",
+        type=int,
+        help="Revisit a completed audit with up to 6 new abstracts and 3 model calls",
+    )
     mode.add_argument(
         "--fulltext-from",
         type=int,
@@ -45,6 +50,7 @@ def main():
         parser.error("--reviewer requires --audit")
     if args.evidence and (
         args.audit is not None
+        or args.loop_from is not None
         or args.fulltext_from is not None
         or args.evidence_from is not None
         or args.job is not None
@@ -54,10 +60,14 @@ def main():
         parser.error("--evidence is only for new tasks")
     if args.evidence and args.watch and not args.ai:
         parser.error("Scheduled model usage requires --watch --evidence --ai")
+    if args.loop_from is not None and (
+        args.query or args.question or args.limit is not None
+    ):
+        parser.error("--loop-from uses its own query and limits")
     spec = {
         "question": args.question,
         "query": args.query,
-        "limit": args.limit,
+        "limit": args.limit if args.limit is not None else 8,
         "ai": args.ai or args.evidence,
         "evidence": args.evidence,
     }
@@ -85,6 +95,10 @@ def main():
         return call("jobs")
     if args.watch or args.stop_watch:
         return call("watch", {**spec, "enabled": args.watch})
+    if args.loop_from is not None:
+        if not 0 < args.loop_from < 2**63:
+            parser.error("--loop-from requires a positive audit job id")
+        spec = {"loop_from": args.loop_from}
     if args.fulltext_from is not None:
         spec = {"fulltext_from": args.fulltext_from}
     if args.evidence_from is not None:

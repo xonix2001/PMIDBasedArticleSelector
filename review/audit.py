@@ -40,7 +40,7 @@ def source(conn, project, jid):
         if spec.get("evidence")
         else report.get("claims")
     )
-    if not spec.get("ai") or spec.get("audit") or not targets:
+    if not spec.get("ai") or spec.get("audit") or spec.get("loop_from") or not targets:
         raise ValueError("请选择含结论的原综述或含讨论的证据图谱")
     return spec, report
 
