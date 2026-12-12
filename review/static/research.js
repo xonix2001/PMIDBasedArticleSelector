@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id)
 const params=new URLSearchParams(location.search)
 const project=params.get('project')||'默认课题'
 const url=path=>path+'?project='+encodeURIComponent(project)
-let watch,job,view='综述',timer,model
+let peer,historyJobs,watch,job,view='综述',timer,model,reviewer,reviewers,busy,flaggedOnly=false
 $('name').textContent=project
 $('back').href=url('/')
 function el(parent,tag,text,cls=''){
@@ -46,13 +46,15 @@ $('versions').onchange=()=>run(()=>refresh(Number($('versions').value),true))
 async function refresh(id,fill=false){
   clearTimeout(timer)
   const data=await api('/research/jobs')
-  model=data.model;watch=data.watch
+  model=data.model;watch=data.watch;reviewer=data.reviewer;reviewers=data.reviewers||[reviewer]
   $('model').textContent=model?'生成时会将研究问题与选中的标题、摘要发送至 '+model+'。综述为待复核草稿。':'当前未启用模型，仍可生成图谱和初筛队列。'
   $('watch').textContent=watch?'停止监测':'每日监测'
   $('schedule').textContent=watch?'下次 '+new Date(watch.due*1000).toLocaleString()+' · '+watch.spec.query:'每天刷新检索并标记待复核结论，不调用模型。'
+  historyJobs=data.jobs
+  peer=null
   $('versions').replaceChildren()
-  for(const x of data.jobs)el($('versions'),'option','#'+x.id+' · '+(x.spec.ai?'综述':'图谱')+' · '+new Date(x.created).toLocaleString()+' · '+x.status).value=x.id
-  const busy=data.jobs.some(x=>['queued','running'].includes(x.status))
+  for(const x of data.jobs)el($('versions'),'option','#'+x.id+' · '+(x.spec.audit?'审稿 #'+x.spec.audit+' '+(x.spec.reviewer||''):x.spec.ai?'综述':'图谱')+' · '+new Date(x.created).toLocaleString()+' · '+x.status).value=x.id
+  busy=data.jobs.some(x=>['queued','running'].includes(x.status))
   $('map').disabled=busy
   $('generate').disabled=busy||!model
   if(!data.jobs.length){
@@ -66,13 +68,22 @@ async function refresh(id,fill=false){
   $('report').hidden=!job.result
   $('status').textContent=job.error||(job.stale?'当前课题已变化，下方为历史快照。':busy?'任务处理中，可以离开此页面。':'')
   if(busy)timer=setTimeout(()=>run(()=>refresh(id)),2500)
-  if(!job.result)return
+  if(!job.result){
+    if(job.error&&job.spec.audit){
+      el($('status'),'button','返回原稿 #'+job.spec.audit).onclick=()=>run(()=>refresh(job.spec.audit,true))
+    }
+    return
+  }
   const d=job.result
+  if(id!==Number(new URLSearchParams(location.search).get('job'))){
+    history.replaceState(null,'',url('/static/research.html')+'&job='+id)
+  }
   $('download').href=url('/research/jobs/'+id)
   $('stats').replaceChildren()
   for(const [name,n] of [['课题文献',d.graph.nodes.length],['新增',d.added.length],['元数据或决定变化',d.changed.length],['待复核结论',d.alerts.length]]){
     el(el($('stats'),'div',name),'b',n)
   }
+  flaggedOnly=false
   view=d.claims?'综述':d.alerts.length?'复核':'脉络'
   render()
 }
@@ -95,16 +106,80 @@ function render(){
     el(box,'small',d.model+' · 可用摘要 '+d.eligible+' 篇 · 送审 '+d.sample.length+' 篇 · 引用 '+new Set(Object.values(d.evidence).map(e=>e.pmid)).size+' 篇'+(d.reused?' · 复用 #'+d.reused:''))
     el(box,'p','仅基于本轮抽样摘要。原句位置已核对，结论的含义与适用范围仍需复核。','alert')
     if(!d.claims.length)el(box,'p','本次没有生成可定位的结论。')
-    for(const claim of d.claims){
+    const audit=d.audit
+    if(audit){
+      const summary=el(box,'section','','audit')
+      const name=audit.served_model&&audit.served_model!==audit.model?audit.model+' → '+audit.served_model:audit.model
+      el(summary,'b',name+' · 已审 '+audit.reviews.length+' 条 · 建议复核 '+audit.flagged+' 条')
+      el(summary,'p','审稿模型只看到结论、引用原句与所在摘要段落。判定和改写建议均需人工确认，原稿保持不变。')
+      const controls=el(summary,'div','','actions')
+      if(audit.flagged||peer?.result.audit.flagged){
+        el(controls,'button',flaggedOnly?'显示全部':'仅看需复核项').onclick=()=>{flaggedOnly=!flaggedOnly;render()}
+      }
+      el(controls,'button','返回原稿 #'+audit.source).onclick=()=>run(()=>refresh(audit.source,true))
+      const peers=historyJobs.filter(x=>x.id!==job.id && x.spec.audit===audit.source && x.status==='done')
+      if(peers.length){
+        const choose=el(controls,'select','')
+        choose.setAttribute('aria-label','对照审稿版本')
+        el(choose,'option','对照另一份审稿').value=''
+        for(const x of peers)el(choose,'option','#'+x.id+' '+(x.spec.reviewer||'')).value=x.id
+        choose.value=peer?.id||''
+        choose.onchange=()=>run(async()=>{
+          const current=job.id
+          const other=choose.value?await api('/research/jobs/'+choose.value):null
+          if(current!==job.id)return
+          peer=other
+          flaggedOnly=false
+          render()
+        })
+        if(peer){
+          const other=peer.result.audit
+          const count=other.reviews.filter((r,i)=>r.verdict!==audit.reviews[i].verdict).length
+          el(summary,'b','与 #'+peer.id+' '+(other.served_model||other.model)+' 有 '+count+' 条判定不同')
+        }
+      }
+      if(audit.usage?.total_tokens)el(controls,'small','本次审稿 '+audit.usage.total_tokens+' tokens')
+    }else if(d.claims.length&&reviewer){
+      const controls=el(box,'div','','actions')
+      const chooser=el(controls,'select','')
+      chooser.setAttribute('aria-label','审稿模型')
+      for(const name of reviewers)el(chooser,'option',name)
+      const submitAudit=el(controls,'button','逐条审稿','primary')
+      submitAudit.disabled=busy
+      submitAudit.onclick=()=>run(async()=>{
+        submitAudit.disabled=true
+        try{
+          const r=await api('/research/jobs',{audit:job.id,reviewer:chooser.value})
+          await refresh(r.id,true)
+        }finally{submitAudit.disabled=busy}
+      })
+      el(controls,'small','将原稿结论和引用段落发送至所选模型，单独调用一次。')
+    }
+    for(const [index,claim] of d.claims.entries()){
+      const verdict=audit?.reviews[index]
+      const second=peer?.result.audit.reviews[index]
+      if(verdict&&flaggedOnly&&verdict.verdict==='支持'&&(!second||second.verdict==='支持'))continue
       const row=el(box,'article','')
-      el(row,'b',claim.kind)
+      el(row,'b',(index+1)+' · '+claim.kind)
       el(row,'p',claim.text)
+      if(second&&second.verdict!==verdict.verdict)el(row,'strong','两次审稿判定不同','alert')
+      for(const [review,version] of [[verdict,job],[second,peer]]){
+        if(!review)continue
+        const opinion=el(row,'div','',review.verdict==='支持'?'audit':'audit check')
+        el(opinion,'b',(peer?'#'+version.id+' · ':'')+review.verdict)
+        el(opinion,'div',review.reason)
+        if(review.revision){
+          el(opinion,'b','修订建议')
+          el(opinion,'div',review.revision)
+        }
+      }
       for(const ref of claim.refs){
         const e=d.evidence[ref],section=el(row,'details','')
-        el(section,'summary','PMID '+e.pmid+' · 摘要第 '+e.paragraph+' 段 · '+e.title)
-        const quote=el(section,'blockquote',e.context.slice(0,e.start))
+        const cited=peer?[[verdict,job],[second,peer]].filter(([v])=>v.refs.includes(ref)).map(([,x])=>'#'+x.id).join(' '):''
+        el(section,'summary',(cited?cited+' 依据 · ':!peer&&verdict?.refs.includes(ref)?'审稿依据 · ':'')+'PMID '+e.pmid+' · 摘要第 '+e.paragraph+' 段 · '+e.title)
+        const quote=el(section,'blockquote',Array.from(e.context).slice(0,e.start).join(''))
         el(quote,'mark',e.quote)
-        quote.append(e.context.slice(e.end))
+        quote.append(Array.from(e.context).slice(e.end).join(''))
         link(section,e.pmid,'核对 PubMed ↗')
       }
     }

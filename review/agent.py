@@ -15,13 +15,17 @@ def main():
     parser.add_argument("--query", default="")
     parser.add_argument("--limit", type=int, default=8)
     parser.add_argument("--ai", action="store_true")
+    parser.add_argument("--reviewer", help="Select a configured reviewer with --audit")
     parser.add_argument("--timeout", type=int, default=600)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--watch", action="store_true")
     mode.add_argument("--stop-watch", action="store_true")
     mode.add_argument("--job", type=int)
+    mode.add_argument("--audit", type=int, help="Audit a completed synthesis by job id")
     mode.add_argument("--list", action="store_true")
     args = parser.parse_args()
+    if args.reviewer and args.audit is None:
+        parser.error("--reviewer requires --audit")
     spec = {
         "question": args.question,
         "query": args.query,
@@ -45,6 +49,10 @@ def main():
         return call("jobs")
     if args.watch or args.stop_watch:
         return call("watch", {**spec, "enabled": args.watch})
+    if args.audit is not None:
+        spec = {"audit": args.audit}
+        if args.reviewer:
+            spec["reviewer"] = args.reviewer
     job = args.job or call("jobs", spec)["id"]
     deadline = time.monotonic() + args.timeout
     while True:

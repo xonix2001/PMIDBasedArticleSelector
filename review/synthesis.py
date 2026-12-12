@@ -122,8 +122,8 @@ def complete(question, docs):
         raise ValueError("模型 JSON 解析失败，本轮未发布") from None
 
 
-def invoke(messages):
-    model = os.getenv("REVIEW_MODEL")
+def invoke(messages, *, model=None, meta=None):
+    model = model or os.getenv("REVIEW_MODEL")
     if not model:
         raise ValueError("尚未配置 REVIEW_MODEL")
     base = os.getenv("REVIEW_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
@@ -154,6 +154,7 @@ def invoke(messages):
                     if event["type"] == "response.output_text.delta":
                         chunks.append(event["delta"])
                     if event["type"] == "response.completed":
+                        details = event.get("response", {})
                         done = (
                             event.get("response", {}).get("status", "completed")
                             == "completed"
@@ -162,14 +163,35 @@ def invoke(messages):
                     raise ValueError()
                 text = "".join(chunks)
             else:
-                choice = response.json()["choices"][0]
+                details = response.json()
+                choice = details["choices"][0]
                 if choice.get("finish_reason") == "length":
                     raise ValueError()
                 text = choice["message"]["content"]
         if not text.strip():
             raise ValueError()
+        if meta is not None:
+            actual = details.get("model")
+            if isinstance(actual, str):
+                meta["served_model"] = actual
+            usage = details.get("usage") or {}
+            meta["usage"] = {
+                k: usage[k]
+                for k in (
+                    "input_tokens",
+                    "output_tokens",
+                    "total_tokens",
+                    "prompt_tokens",
+                    "completion_tokens",
+                )
+                if isinstance(usage.get(k), int)
+            }
         return text.strip()
     except requests.HTTPError as exc:
+        if exc.response.status_code == 429:
+            raise ValueError(
+                f"{model} 暂时限流（HTTP 429），请稍后重试。未切换模型。"
+            ) from None
         raise ValueError(
             f"模型服务 HTTP {exc.response.status_code}，请检查接口和权限"
         ) from None

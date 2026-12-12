@@ -6,6 +6,7 @@ import threading
 import time
 from xml.etree.ElementTree import ParseError
 
+import audit
 import pubmed
 import requests
 from flask import abort, g, request
@@ -72,12 +73,20 @@ def previous(conn, project, question, ai=False):
         (project,),
     ):
         spec = json.loads(r["spec"])
+        if spec.get("audit"):
+            continue
         if spec["question"] == question and (not ai or spec["ai"]):
             return {"id": r["id"], **json.loads(r["result"])}
     return {}
 
 
 def execute(conn, spec, get_papers, save):
+    if spec.get("audit"):
+        _, report = audit.source(conn, g.project, spec["audit"])
+        return {
+            **report,
+            "audit": audit.review(report, spec["audit"], spec.get("reviewer")),
+        }
     query = spec["query"]
     question = spec["question"]
     last = previous(conn, g.project, question)
@@ -173,7 +182,24 @@ def register(app, db, get_papers, save, now):
         conn = setup(db())
         if request.method == "POST":
             try:
-                spec = clean(request.get_json())
+                body = request.get_json()
+                if isinstance(body, dict) and "audit" in body:
+                    jid = body["audit"]
+                    selected = body.get("reviewer", audit.reviewer())
+                    if (
+                        set(body) - {"audit", "reviewer"}
+                        or type(jid) is not int
+                        or not 0 < jid < 2**63
+                        or selected not in audit.models()
+                    ):
+                        return {"error": "请选择有效的综述编号并配置审稿模型"}, 400
+                    try:
+                        original, _ = audit.source(conn, g.project, jid)
+                    except ValueError as exc:
+                        return {"error": str(exc)}, 400
+                    spec = {**original, "audit": jid, "reviewer": selected}
+                else:
+                    spec = clean(body)
             except ValueError:
                 return {"error": "请检查问题、模型、检索式和样本上限（1–24）"}, 400
             jid = enqueue(conn, g.project, spec, now())
@@ -193,6 +219,8 @@ def register(app, db, get_papers, save, now):
             if sub
             else None,
             "model": os.getenv("REVIEW_MODEL"),
+            "reviewer": audit.reviewer(),
+            "reviewers": audit.models(),
         }
 
     @app.get("/research/jobs/<int:jid>")
@@ -217,7 +245,7 @@ def register(app, db, get_papers, save, now):
     @app.post("/research/watch")
     def watch():
         body = request.get_json()
-        if not isinstance(body, dict):
+        if not isinstance(body, dict) or "audit" in body:
             abort(400)
         conn = setup(db())
         with conn:

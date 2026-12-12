@@ -74,3 +74,20 @@ uv pip install -r review/requirements.txt
 - **图谱**。K-means 给出主题关键词。citation 来自 PubMed XML 的参考 PMID，similarity 是每篇最近邻中余弦相似度至少 0.12 的无向关系。主题编号在不同版本之间可能变化。共同参考文献按当前课题内引用次数排列，不能据此判定研究质量。
 - **范围**。每轮最多选择 1–24 篇有效摘要，先考虑新增和变化，再考虑人工纳入和待筛顺序。排除项、已标识撤稿及无摘要论文不参与综合。单轮抽样可能漏掉重要文献，不能替代全面的系统综述。
 - **证据**。claims 中的 refs 对应 evidence，键为 PMID、摘要段号和句号序号。context 为按 PubMed AbstractText 构造的摘要段，start 与 end 是段内 Unicode 字符偏移，末位不包含。程序检查引用存在以及分歧是否涉及至少两篇不同论文。语义支持、样本可比性、结论有效性仍需核查。输出保存在本地数据库，公开分享前请检查摘要使用权和课题隐私。
+
+## 独立审稿与可重复的小样本检查
+
+在研究工作流的历史版本中选一份含结论的 AI 综述，选择审稿模型，点击「逐条审稿」。每次点击单独调用一次模型，可产生费用。审稿使用冻结的原稿结论、引用原句和这些句子所在的摘要段落，不重跑检索或修改旧稿。旧稿已过期时，审稿仍只针对那个版本，请单独检查最新证据。模型独立调用并不保证独立判断，尤其是同一模型兼任作者和审稿人时。
+
+```bash
+# 2 是示例综述任务编号，请替换为本课题实际编号
+.venv/bin/python review/agent.py Sleep --audit 2 > audit.json
+# 显式选择已配置的审稿模型
+.venv/bin/python review/agent.py Sleep --audit 2 --reviewer MODEL_NAME
+```
+
+通过 `POST /research/jobs?project=Sleep` 提交 `{"audit":2}`，可附加 `reviewer` 字段指定模型。服务端以 REVIEW_AUDIT_MODEL 为默认值，未设置时使用 REVIEW_MODEL。REVIEW_AUDIT_ALTERNATIVES 可列出逗号分隔的备选模型名。可用配置由 `GET /research/jobs` 的 reviewers 字段返回，实际可用性取决于上游权限和额度。限流时不会切换模型或自动重试。审稿结果单独保存，后续证据更新仍与原始综述比较。同一份原稿有多次成功审稿时，可在最近 100 个任务中选择另一版并排核对判定与引用。
+
+审稿结果在 result.audit 中。source 为原稿任务编号。reviews 的 id 从 1 开始，依次关联原稿 claims。每条判定为支持、部分支持、证据不足或证据相反，给出理由和本条引用范围内的句段编号。非支持项附修订建议。审稿任务检查原句位置与判定覆盖范围，拒绝跨条引用、错误编号和缺项。服务端回传的模型名和 token 数量在可用时记录为 served_model 和 usage。不要将“支持”自动解释为事实已证实或论文可靠。
+
+`review/benchmark_audit.py` 是 6 个合成样例的人工设计检查，涵盖数字方向、因果外推、统计不显著和时间外推。配置模型环境后运行 `.venv/bin/python review/benchmark_audit.py` 会发起一次独立模型请求。预设答案不发送给模型。exact 是四分类一致数，binary 是支持与需复核两组的一致数。该检查不估计真实文献审稿准确率。常规 unittest 仅使用模拟响应。

@@ -24,3 +24,8 @@ circle:hover{stroke:#203632;stroke-width:3}
 .plot{overflow-x:auto}
 .plot svg{min-width:820px}
 circle.contrast{stroke:#dc6b20;stroke-width:2}
+.audit{margin:14px 0;padding:14px 18px;background:#eef7f2;border-left:4px solid #23755e;border-radius:6px}
+.audit b{display:block;color:#135847;margin:2px 0 6px}
+.audit.check{background:#fff5e6;border-color:#ca7214}
+.audit.check b{color:#884418}
+.audit div+b{margin-top:12px}
