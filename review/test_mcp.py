@@ -1,0 +1,149 @@
+"""Optional SDK integration tests. No real backend, network or model required."""
+
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+HAS_SDK = importlib.util.find_spec("mcp") is not None
+
+
+@unittest.skipUnless(HAS_SDK, "Install review/requirements-mcp.txt for stdio tests")
+class TestMCP(unittest.IsolatedAsyncioTestCase):
+    async def test_read_only_stdio(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=[
+                "-B",
+                str(Path(__file__).with_name("mcp_server.py")),
+                "--project",
+                "Sleep",
+            ],
+        )
+        async with (
+            stdio_client(params) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            tools = (await session.list_tools()).tools
+            self.assertEqual(
+                {t.name for t in tools},
+                {
+                    "list_tasks",
+                    "task_summary",
+                    "get_claim",
+                    "get_evidence",
+                    "get_hypothesis",
+                    "get_study",
+                },
+            )
+            self.assertTrue(
+                all(t.annotations.readOnlyHint and t.outputSchema for t in tools)
+            )
+            # Scope and type checks run before HTTP.
+            out = await session.call_tool("list_tasks", {"project": "Other"})
+            self.assertTrue(out.isError)
+            self.assertIn("outside", out.content[0].text)
+            out = await session.call_tool(
+                "task_summary", {"project": "Sleep", "job_id": 0}
+            )
+            self.assertTrue(out.isError)
+
+    @patch("mcp_server._request")
+    async def test_explicit_model_requests(self, request):
+        from mcp_server import create_server
+
+        server = create_server(allow_model_jobs=True)
+        request.return_value = {"id": 12}
+        for kind, key in [("evidence", "evidence_from"), ("audit", "audit")]:
+            _, result = await server.call_tool(
+                "submit_model_job", {"project": "Sleep", "source_id": 2, "kind": kind}
+            )
+            request.assert_called_with("Sleep", None, {key: 2})
+            self.assertEqual(result, {"job_id": 12})
+
+    @patch("mcp_server._request")
+    async def test_evidence_pages(self, request):
+        from mcp_server import QUOTE_PAGE, create_server
+
+        server = create_server()
+        entry = {
+            "quote": "文" * QUOTE_PAGE + "尾",
+            "start": 0,
+            "end": QUOTE_PAGE + 1,
+            "abstract_hash": "test",
+            "pmid": "123",
+            "paragraph": 1,
+        }
+        request.return_value = {
+            "status": "done",
+            "stale": True,
+            "result": {"knowledge": {"evidence": {"123:1:2": entry}}},
+        }
+        args = {"project": "Sleep", "job_id": 6, "ref": "123:1:2"}
+        _, data = await server.call_tool("get_evidence", args)
+        self.assertTrue(data["stale"])
+        self.assertEqual(data["next_offset"], QUOTE_PAGE)
+        _, more = await server.call_tool(
+            "get_evidence", {**args, "offset": data["next_offset"]}
+        )
+        self.assertEqual(data["quote"] + more["quote"], entry["quote"])
+        self.assertIsNone(more["next_offset"])
+
+    @patch("mcp_server.HTTPConnection")
+    async def test_local_transport_limits(self, connection):
+        from mcp_server import MAX_RESPONSE, _request
+
+        response = connection.return_value.getresponse.return_value
+        response.status = 302
+        with self.assertRaisesRegex(ValueError, "HTTP 302"):
+            _request("Local project", 12)
+        connection.assert_called_once_with("127.0.0.1", 5186, timeout=10)
+        response.status = 200
+        response.read.return_value = b"0" * (MAX_RESPONSE + 1)
+        with self.assertRaisesRegex(ValueError, "16 MiB"):
+            _request("Local project", 12)
+        response.read.assert_called_once_with(MAX_RESPONSE + 1)
+
+    @patch("mcp_server._request")
+    async def test_discussion_audit(self, request):
+        from mcp_server import create_server
+
+        server = create_server()
+        review = {
+            "id": 2,
+            "verdict": "部分支持",
+            "reason": "依据不足",
+            "revision": "建议修改",
+            "refs": ["123:1:1"],
+        }
+        question = {"text": "hypothesis 2"}
+        result = {
+            "graph": {"nodes": []},
+            "knowledge": {"hypotheses": [{}, question]},
+            "audit": {"scope": "discussion", "reviews": [{}, review], "flagged": 1},
+        }
+        request.return_value = {
+            "id": 31,
+            "created": "test",
+            "stale": False,
+            "status": "done",
+            "spec": {"question": "sleep", "audit": 6, "evidence": True, "ai": True},
+            "result": result,
+        }
+        args = {"project": "Sleep", "job_id": 31}
+        _, summary = await server.call_tool("task_summary", args)
+        self.assertEqual(
+            (summary["kind"], summary["audit_scope"], summary["hypotheses"]),
+            ("audit", "discussion", 2),
+        )
+        _, out = await server.call_tool("get_hypothesis", {**args, "number": 2})
+        self.assertEqual(out["review"], review)
+        self.assertEqual(out["hypothesis"], question)
+        del result["audit"]
+        _, out = await server.call_tool("get_hypothesis", {**args, "number": 2})
+        self.assertIsNone(out["review"])

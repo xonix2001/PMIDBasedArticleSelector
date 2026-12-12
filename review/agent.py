@@ -21,16 +21,39 @@ def main():
     mode.add_argument("--watch", action="store_true")
     mode.add_argument("--stop-watch", action="store_true")
     mode.add_argument("--job", type=int)
-    mode.add_argument("--audit", type=int, help="Audit a completed synthesis by job id")
+    mode.add_argument(
+        "--evidence-from",
+        type=int,
+        help="Extract evidence for a completed synthesis sample",
+    )
+    parser.add_argument(
+        "--evidence",
+        action="store_true",
+        help="Generate an evidence graph using the model",
+    )
+    mode.add_argument(
+        "--audit", type=int, help="Audit a synthesis or evidence discussion by job id"
+    )
     mode.add_argument("--list", action="store_true")
     args = parser.parse_args()
     if args.reviewer and args.audit is None:
         parser.error("--reviewer requires --audit")
+    if args.evidence and (
+        args.audit is not None
+        or args.evidence_from is not None
+        or args.job is not None
+        or args.list
+        or args.stop_watch
+    ):
+        parser.error("--evidence is only for new tasks")
+    if args.evidence and args.watch and not args.ai:
+        parser.error("Scheduled model usage requires --watch --evidence --ai")
     spec = {
         "question": args.question,
         "query": args.query,
         "limit": args.limit,
-        "ai": args.ai,
+        "ai": args.ai or args.evidence,
+        "evidence": args.evidence,
     }
 
     def call(path, data=None):
@@ -49,6 +72,8 @@ def main():
         return call("jobs")
     if args.watch or args.stop_watch:
         return call("watch", {**spec, "enabled": args.watch})
+    if args.evidence_from is not None:
+        spec = {"evidence_from": args.evidence_from}
     if args.audit is not None:
         spec = {"audit": args.audit}
         if args.reviewer:

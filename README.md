@@ -1,6 +1,6 @@
 # PMID Review
 
-[在线筛选](https://pmid.modelgate.website/) · [本地工作台](review/README.md) · [English](README_EN.md)
+[在线筛选](https://pmid.modelgate.website/) · [本地工作台](review/README.md) · [MCP 接入](review/MCP.md) · [English](README_EN.md)
 
 把 PubMed 文献整理成一份可以复查的筛选清单。逐篇阅读标题和摘要，选择纳入、待定或排除，并记录决定的理由。
 
@@ -15,6 +15,8 @@
 ## 在本机持续跟踪课题
 
 通过 [研究工作流与 Agent API](review/README.md#agent-研究工作流) 提交检索和综述任务。查看按主题和年份组织的文献图谱，使用纳入、排除反馈调整阅读顺序，展开模型结论核对摘要原句，选择另一个模型逐条审稿并查看修订建议。可按课题订阅每日更新。
+
+在本地选择「构建证据图谱」，或打开一份综述，点击「从本稿构建证据图谱」。按研究对象、比较条件和主要结果对照论文，点击假设关系即可展开原始摘要。可单独审查跨研究讨论，导出附原句和修订建议的 Excel。Agent 可通过[本地 MCP 接口](review/MCP.md)按需读取这些数据。
 
 本地版支持直接输入 PMID 或检索式、记录导入批次、识别元数据变化、查看出版提示、按篇查询 Crossref 被引数、选配翻译模型及导出 Excel。两版独立运行，筛选进度不互通。
 

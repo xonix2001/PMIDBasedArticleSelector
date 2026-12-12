@@ -30,13 +30,44 @@ async function run(fn){
 function spec(ai){
   return {ai,question:$('question').value,query:$('query').value,limit:Number($('limit').value)}
 }
-async function submit(ai){
+function jobLabel(spec){
+  if(spec.audit&&spec.evidence)return '讨论审查 · 图谱 #'+spec.audit+' '+(spec.reviewer||'')
+  if(spec.evidence_from)return '证据图谱 · 来自 #'+spec.evidence_from+' · '+spec.model
+  if(spec.evidence)return '证据图谱'
+  if(spec.audit)return '审稿 #'+spec.audit+' '+(spec.reviewer||'')
+  return spec.ai?'综述':'文献脉络'
+}
+function auditControls(parent,task,discussion){
+  const controls=el(parent,'div','','actions')
+  const chooser=el(controls,'select','')
+  chooser.setAttribute('aria-label',discussion?'讨论审查模型':'审稿模型')
+  for(const name of reviewers)el(chooser,'option',name)
+  const btn=el(controls,'button',discussion?'审查讨论':'逐条审稿','primary')
+  btn.disabled=busy||!reviewer
+  btn.onclick=()=>run(async()=>{
+    btn.disabled=true
+    try{
+      const result=await api('/research/jobs',{audit:task.id,reviewer:chooser.value})
+      await refresh(result.id,true)
+    }finally{btn.disabled=busy||!reviewer}
+  })
+  el(controls,'small',discussion
+    ? '仅审查对照讨论及其引用，假设与逐篇字段仍需人工核实。单独调用一次所选模型，可能产生费用。'
+    : '将原稿结论和引用段落发送至所选模型，单独调用一次。')
+}
+async function submit(ai, evidence=false){
   if(ai&&!$('question').value.trim())throw Error('请先填写研究问题')
-  const r=await api('/research/jobs',spec(ai))
+  const body=spec(ai)
+  if(evidence)body.evidence=true
+  const r=await api('/research/jobs',body)
   await refresh(r.id)
 }
 $('map').onclick=()=>run(()=>submit(false))
 $('generate').onclick=()=>run(()=>submit(true))
+$('extract').onclick=()=>run(async()=>{
+  $('extract').disabled=true
+  try{await submit(true,true)}finally{$('extract').disabled=busy||!model}
+})
 $('watch').onclick=()=>run(async()=>{
   const body={...spec(false),enabled:!watch}
   await api('/research/watch',body)
@@ -47,30 +78,34 @@ async function refresh(id,fill=false){
   clearTimeout(timer)
   const data=await api('/research/jobs')
   model=data.model;watch=data.watch;reviewer=data.reviewer;reviewers=data.reviewers||[reviewer]
-  $('model').textContent=model?'生成时会将研究问题与选中的标题、摘要发送至 '+model+'。综述为待复核草稿。':'当前未启用模型，仍可生成图谱和初筛队列。'
+  $('model').textContent=model?'生成综述或证据图谱将向 '+model+' 发送研究问题、所选标题及摘要，可能产生费用。证据图谱每 8 篇提取一次，跨研究比较最多加一次。':'当前未启用模型，仍可生成图谱和初筛队列。'
   $('watch').textContent=watch?'停止监测':'每日监测'
-  $('schedule').textContent=watch?'下次 '+new Date(watch.due*1000).toLocaleString()+' · '+watch.spec.query:'每天刷新检索并标记待复核结论，不调用模型。'
+  $('schedule').textContent=watch?'下次 '+new Date(watch.due*1000).toLocaleString()+' · '+jobLabel(watch.spec)+' · '+watch.spec.query:'每天刷新检索并标记待复核结论，不调用模型。'
   historyJobs=data.jobs
   peer=null
   $('versions').replaceChildren()
-  for(const x of data.jobs)el($('versions'),'option','#'+x.id+' · '+(x.spec.audit?'审稿 #'+x.spec.audit+' '+(x.spec.reviewer||''):x.spec.ai?'综述':'图谱')+' · '+new Date(x.created).toLocaleString()+' · '+x.status).value=x.id
+  for(const x of data.jobs)el($('versions'),'option','#'+x.id+' · '+jobLabel(x.spec)+' · '+new Date(x.created).toLocaleString()+' · '+x.status).value=x.id
   busy=data.jobs.some(x=>['queued','running'].includes(x.status))
   $('map').disabled=busy
   $('generate').disabled=busy||!model
+  $('extract').disabled=busy||!model
   if(!data.jobs.length){
-    $('status').textContent='先更新图谱，或填写研究问题直接生成综述。'
+    $('status').textContent='先更新文献脉络，或填写问题生成综述、构建证据图谱。'
     return
   }
   id=id||data.jobs[0].id
   $('versions').value=id
   job=await api('/research/jobs/'+id)
-  if(fill)for(const k of ['question','query','limit'])$(k).value=job.spec[k]
+  if(fill)for(const k of ['question','query','limit'])$(k).value=job.spec[k]??(k==='limit'?8:'')
   $('report').hidden=!job.result
-  $('status').textContent=job.error||(job.stale?'当前课题已变化，下方为历史快照。':busy?'任务处理中，可以离开此页面。':'')
+  const progress=job.status==='queued'?'排队中':job.status==='running'?'正在处理':''
+  $('status').textContent=job.error||(job.stale?'当前课题已变化，下方为历史快照。':progress?'#'+id+' '+jobLabel(job.spec)+' · '+progress+'，可离开页面后从历史记录查看。':busy?'课题有任务处理中。':'')
   if(busy)timer=setTimeout(()=>run(()=>refresh(id)),2500)
   if(!job.result){
-    if(job.error&&job.spec.audit){
-      el($('status'),'button','返回原稿 #'+job.spec.audit).onclick=()=>run(()=>refresh(job.spec.audit,true))
+    const source=job.spec.audit||job.spec.evidence_from
+    if(job.error&&source){
+      const label=job.spec.audit&&job.spec.evidence?'返回证据图谱 #':'返回原稿 #'
+      el($('status'),'button',label+source).onclick=()=>run(()=>refresh(source,true))
     }
     return
   }
@@ -80,18 +115,22 @@ async function refresh(id,fill=false){
   }
   $('download').href=url('/research/jobs/'+id)
   $('stats').replaceChildren()
-  for(const [name,n] of [['课题文献',d.graph.nodes.length],['新增',d.added.length],['元数据或决定变化',d.changed.length],['待复核结论',d.alerts.length]]){
+  const k=d.knowledge
+  const stats=k
+    ? [['课题文献',d.graph.nodes.length],['本轮研究',k.studies.length],['待检验假设',k.hypotheses.length],['证据原句',Object.keys(k.evidence).length]]
+    : [['课题文献',d.graph.nodes.length],['新增',d.added.length],['元数据或决定变化',d.changed.length],['待复核结论',d.alerts.length]]
+  for(const [name,n] of stats){
     el(el($('stats'),'div',name),'b',n)
   }
   flaggedOnly=false
-  view=d.claims?'综述':d.alerts.length?'复核':'脉络'
+  view=k?'证据图谱':d.claims?'综述':d.alerts.length?'复核':'脉络'
   render()
 }
 function render(){
   const d=job.result,g=d.graph,box=$('content')
   box.replaceChildren()
   $('tabs').replaceChildren()
-  for(const name of ['综述','脉络','主动学习','复核']){
+  for(const name of [d.knowledge?'证据图谱':'综述','脉络','主动学习','复核']){
     const b=el($('tabs'),'button',name,view===name?'active':'')
     b.onclick=()=>{view=name;render()}
   }
@@ -100,12 +139,26 @@ function render(){
     el(box,'small','PubMed 命中 '+r.total+' · 请求 '+r.requested+' · 未返回 '+r.missing.length+(r.total>r.requested?' · 仅覆盖部分结果':''),r.missing.length||r.total>r.requested?'alert':'')
   }
   const nodes=new Map(g.nodes.map(n=>[n.pmid,n]))
+  if(view==='证据图谱')return renderKnowledge(box,job)
   if(view==='综述'){
     if(!d.claims)return el(box,'p','这次只生成了图谱。选择历史综述或点击「生成 AI 综述」。')
     el(box,'h2',job.spec.question)
     el(box,'small',d.model+' · 可用摘要 '+d.eligible+' 篇 · 送审 '+d.sample.length+' 篇 · 引用 '+new Set(Object.values(d.evidence).map(e=>e.pmid)).size+' 篇'+(d.reused?' · 复用 #'+d.reused:''))
     el(box,'p','仅基于本轮抽样摘要。原句位置已核对，结论的含义与适用范围仍需复核。','alert')
     if(!d.claims.length)el(box,'p','本次没有生成可定位的结论。')
+    if(job.spec.ai&&!job.spec.audit&&!job.spec.evidence_from&&d.sample?.length){
+      const controls=el(box,'div','','actions')
+      const extract=el(controls,'button','从本稿构建证据图谱')
+      extract.disabled=busy||!model
+      extract.onclick=()=>run(async()=>{
+        extract.disabled=true
+        try{
+          const r=await api('/research/jobs',{evidence_from:job.id})
+          await refresh(r.id,true)
+        }finally{extract.disabled=busy||!model}
+      })
+      el(controls,'small',model?'使用本稿的 '+d.sample.length+' 篇样本，最多调用 '+model+' '+(Math.ceil(d.sample.length/8)+Number(d.sample.length>1))+' 次，可能产生费用。':'请先配置模型。')
+    }
     const audit=d.audit
     if(audit){
       const summary=el(box,'section','','audit')
@@ -140,20 +193,7 @@ function render(){
       }
       if(audit.usage?.total_tokens)el(controls,'small','本次审稿 '+audit.usage.total_tokens+' tokens')
     }else if(d.claims.length&&reviewer){
-      const controls=el(box,'div','','actions')
-      const chooser=el(controls,'select','')
-      chooser.setAttribute('aria-label','审稿模型')
-      for(const name of reviewers)el(chooser,'option',name)
-      const submitAudit=el(controls,'button','逐条审稿','primary')
-      submitAudit.disabled=busy
-      submitAudit.onclick=()=>run(async()=>{
-        submitAudit.disabled=true
-        try{
-          const r=await api('/research/jobs',{audit:job.id,reviewer:chooser.value})
-          await refresh(r.id,true)
-        }finally{submitAudit.disabled=busy}
-      })
-      el(controls,'small','将原稿结论和引用段落发送至所选模型，单独调用一次。')
+      auditControls(box,job,false)
     }
     for(const [index,claim] of d.claims.entries()){
       const verdict=audit?.reviews[index]

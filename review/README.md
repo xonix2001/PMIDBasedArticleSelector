@@ -1,6 +1,6 @@
-# PMID Review · 可追溯的文献初筛
+# PMID Review · 文献筛选与证据图谱
 
-适合个人持续追踪一个课题，按标题和摘要初筛后导出交给合作者复核。与 3.1 独立运行，无需配置模型。
+基础检索、筛选和文献脉络可以独立运行。生成综述、提取证据和审稿需配置模型。使用 [MCP 接口](MCP.md)可让 Agent 按任务读取论文、研究假设、审稿及对应原句。
 
 ## 从仓库根目录启动
 
@@ -91,3 +91,40 @@ uv pip install -r review/requirements.txt
 审稿结果在 result.audit 中。source 为原稿任务编号。reviews 的 id 从 1 开始，依次关联原稿 claims。每条判定为支持、部分支持、证据不足或证据相反，给出理由和本条引用范围内的句段编号。非支持项附修订建议。审稿任务检查原句位置与判定覆盖范围，拒绝跨条引用、错误编号和缺项。服务端回传的模型名和 token 数量在可用时记录为 served_model 和 usage。不要将“支持”自动解释为事实已证实或论文可靠。
 
 `review/benchmark_audit.py` 是 6 个合成样例的人工设计检查，涵盖数字方向、因果外推、统计不显著和时间外推。配置模型环境后运行 `.venv/bin/python review/benchmark_audit.py` 会发起一次独立模型请求。预设答案不发送给模型。exact 是四分类一致数，binary 是支持与需复核两组的一致数。该检查不估计真实文献审稿准确率。常规 unittest 仅使用模拟响应。
+
+## 证据图谱和跨研究讨论审查
+
+「更新图谱与队列」用于浏览课题的引用和文字相似关系。「构建证据图谱」使用模型提取每篇研究的证据并比较待检验假设。还可以在既有综述中点击「从本稿构建证据图谱」，保持样本顺序和研究问题不变。此时系统核对每篇论文的元数据、摘要及筛选状态指纹，样本已变化会要求重新生成。派生过程不重跑 PubMed 检索。
+
+1. 每篇研究记录问题、对象与样本、设计、比较条件、结果、统计数据和作者明示的局限。无据可引的字段可为空。非空统计字段必须包含数字并逐字出现在其引用的原句里。其余字段为模型概述，检查引用归属不等于检查了每个数字和语义。
+2. 研究方案和综述不进入实证比较。PubMed 类型和标题中的研究方案标识会约束模型分类。研究关系至少需要两篇有结果的论文，每条关系必须引用该篇结果的原句。讨论至少引用两篇关联研究。方向、条件不同、未见差异或不确定均需核查，假设和待研究问题不等于已证实的结论。
+3. 选择「审查讨论」可发起一次独立模型调用，仅核查各条讨论及其引用。默认聚焦第一条需复核的讨论，保留原稿和审稿意见。论文各字段、假设本身和建议的后续问题仍需核验。
+4. 导出 Excel 包含任务概览、研究提取、假设对照、原句索引。讨论审查完成后多一张讨论审稿表，可在意见、原讨论和原句间跳转。
+
+### 命令行和接口
+
+以下示例互相独立。2 和 8 为示例任务编号。先通过 `--list` 查看本课题编号。
+
+```bash
+# 直接使用当前课题，指定 --query 可在提取前增量检索
+.venv/bin/python review/agent.py Sleep --question 'sleep and memory consolidation' --evidence --limit 8
+# 使用综述 2 的原样本
+.venv/bin/python review/agent.py Sleep --evidence-from 2
+# 对图谱 8 的跨研究讨论进行审稿
+.venv/bin/python review/agent.py Sleep --audit 8
+```
+
+| 请求 | 用途 |
+|---|---|
+| POST /research/jobs?project=Sleep，正文 `{"evidence":true,"question":"sleep and memory","limit":8}` | 新建证据图谱，默认启用模型 |
+| POST /research/jobs?project=Sleep，正文 `{"evidence_from":2}` | 从同课题的原综述派生图谱 |
+| POST /research/jobs?project=Sleep，正文 `{"audit":8}` | 审查图谱讨论，可选 reviewer |
+| GET /research/jobs/8/evidence.xlsx?project=Sleep | 导出该快照，使用审稿任务编号可包含审稿表 |
+
+结果在 `result.knowledge`。studies 按 PMID 关联字段，hypotheses 的 links 描述各研究对假设的关系，discussion 和 gap 分别记录讨论与待验证问题。refs 须在同一任务的 knowledge.evidence 中查找。讨论审稿位于 result.audit，scope 为 discussion，reviews 的 id 从 1 开始对应假设顺序。原句来自 PubMed 摘要，不覆盖全文。
+
+### 成本与更新
+
+每轮最多 24 篇。每 8 篇一批提取，有至少两篇实证结果时再进行一次跨研究比较。模型服务可能按调用计费。缓存按课题隔离，模型、研究问题、提示词和输入一致时可复用已通过字段校验的批次。跨研究比较失败后可重新提交；同一问题最近一次证据任务的输入签名相同时复用整张图谱。usage 是服务返回的 token 统计，不是费用账单。
+
+UI 默认监测不调用模型。若需每日自动生成证据图谱，命令行使用 `--watch --evidence --ai` 并提供 `--question` 和 `--query`，会覆盖该课题的原有监测，可能持续计费。旧研究的结果与讨论会用于匹配可能受更新影响的证据；直接提取和固定综述样本两种方式应明确区分。每次更新仅分析本轮样本，不保证覆盖所有历史研究。通过 `--stop-watch` 关闭。

@@ -7,17 +7,20 @@ import time
 from xml.etree.ElementTree import ParseError
 
 import audit
+import evidence_export
+import knowledge
 import pubmed
 import requests
-from flask import abort, g, request
+from flask import abort, g, request, send_file
 from network import digest, fingerprints, network
-from synthesis import SYSTEM, changes, synthesize
+from synthesis import SYSTEM, changes, select, synthesize
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs(
  id INTEGER PRIMARY KEY, project TEXT NOT NULL, created TEXT, finished TEXT,
  status TEXT, spec TEXT, result TEXT, error TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS one_active ON jobs(project) WHERE status IN ('queued','running');
+CREATE TABLE IF NOT EXISTS extracted(project TEXT, signature TEXT, payload TEXT, PRIMARY KEY(project,signature));
 CREATE TABLE IF NOT EXISTS watches(project TEXT PRIMARY KEY,spec TEXT,due REAL);
 """
 wake = threading.Event()
@@ -34,7 +37,8 @@ def clean(body):
     question = body.get("question", "")
     query = body.get("query", "")
     limit = body.get("limit", 8)
-    ai = body.get("ai", False)
+    extract = body.get("evidence", False)
+    ai = body.get("ai", extract)
     if not (
         isinstance(question, str)
         and len(question) <= 600
@@ -43,6 +47,8 @@ def clean(body):
         and type(limit) is int
         and 1 <= limit <= 24
         and type(ai) is bool
+        and type(extract) is bool
+        and (not extract or ai)
     ):
         raise ValueError()
     if ai and (not question.strip() or not os.getenv("REVIEW_MODEL")):
@@ -52,6 +58,7 @@ def clean(body):
         "query": query.strip(),
         "limit": limit,
         "ai": ai,
+        **({"evidence": True, "model": os.environ["REVIEW_MODEL"]} if extract else {}),
     }
 
 
@@ -67,13 +74,13 @@ def enqueue(conn, project, spec, stamp):
     return None
 
 
-def previous(conn, project, question, ai=False):
+def previous(conn, project, question, ai=False, *, evidence=False):
     for r in conn.execute(
         "SELECT id,spec,result FROM jobs WHERE project=? AND status='done' ORDER BY id DESC",
         (project,),
     ):
         spec = json.loads(r["spec"])
-        if spec.get("audit"):
+        if spec.get("audit") or bool(spec.get("evidence")) != evidence:
             continue
         if spec["question"] == question and (not ai or spec["ai"]):
             return {"id": r["id"], **json.loads(r["result"])}
@@ -89,8 +96,20 @@ def execute(conn, spec, get_papers, save):
         }
     query = spec["query"]
     question = spec["question"]
-    last = previous(conn, g.project, question)
-    old = previous(conn, g.project, question, True)
+    extract = spec.get("evidence", False)
+    last = previous(conn, g.project, question, evidence=extract)
+    if extract and spec["model"] != os.getenv("REVIEW_MODEL"):
+        raise ValueError("任务模型配置已改变，请重新提交")
+    if spec.get("evidence_from"):
+        rows = get_papers()
+        return knowledge.from_snapshot(
+            conn, g.project, spec, rows, fingerprints(rows), last
+        )
+    old = (
+        knowledge.baseline(last)
+        if extract
+        else previous(conn, g.project, question, True)
+    )
     retrieval = None
     missing_sources = set()
     if query:
@@ -125,8 +144,8 @@ def execute(conn, spec, get_papers, save):
         raise ValueError("课题中没有文献，请先导入或填写检索式")
     graph = network(rows, question)
     stamps = fingerprints(rows)
-    comparison = old or last
-    delta = changes(comparison, stamps, graph, missing_sources)
+    comparison = last if extract else (old or last)
+    delta = changes(old or comparison, stamps, graph, missing_sources)
     diff = changes(last, stamps, graph)
     report = {
         "graph": graph,
@@ -141,6 +160,34 @@ def execute(conn, spec, get_papers, save):
     if spec["ai"]:
         if missing_sources:
             raise ValueError("旧证据来源未返回，暂停生成。请运行图谱任务核查后再试。")
+        if extract:
+            selected, _, eligible = select(
+                rows, graph, spec["limit"], set(delta["added"] + delta["changed"])
+            )
+            if not selected:
+                raise ValueError("没有可用摘要")
+            ids = [p["pmid"] for p in selected]
+            if (
+                last
+                and stamps == last["fingerprints"]
+                and spec["limit"] == last["limit"]
+                and not last["knowledge"]["source"]
+            ):
+                ids = last["sample"]
+            report.update(
+                sample=ids,
+                eligible=eligible,
+                limit=spec["limit"],
+                knowledge=knowledge.build(
+                    rows,
+                    ids,
+                    question,
+                    spec["model"],
+                    cached=last,
+                    cache=(conn, g.project),
+                ),
+            )
+            return report
         if (
             old
             and old["fingerprints"] == stamps
@@ -183,7 +230,21 @@ def register(app, db, get_papers, save, now):
         if request.method == "POST":
             try:
                 body = request.get_json()
-                if isinstance(body, dict) and "audit" in body:
+                if isinstance(body, dict) and "evidence_from" in body:
+                    if set(body) != {"evidence_from"} or not os.getenv("REVIEW_MODEL"):
+                        return {"error": "请只提交原综述编号并确保已配置模型"}, 400
+                    source_id = body["evidence_from"]
+                    try:
+                        original, _ = knowledge.original(conn, g.project, source_id)
+                    except ValueError as exc:
+                        return {"error": str(exc)}, 400
+                    spec = {
+                        **original,
+                        "evidence": True,
+                        "evidence_from": source_id,
+                        "model": os.environ["REVIEW_MODEL"],
+                    }
+                elif isinstance(body, dict) and "audit" in body:
                     jid = body["audit"]
                     selected = body.get("reviewer", audit.reviewer())
                     if (
@@ -242,10 +303,26 @@ def register(app, db, get_papers, save, now):
             ),
         }
 
+    @app.get("/research/jobs/<int:jid>/evidence.xlsx")
+    def export_evidence(jid):
+        snapshot = job(jid)
+        if not (snapshot["result"] or {}).get("knowledge"):
+            abort(404)
+        return send_file(
+            evidence_export.workbook(snapshot),
+            as_attachment=True,
+            download_name=f"evidence-{jid}.xlsx",
+        )
+
     @app.post("/research/watch")
     def watch():
         body = request.get_json()
-        if not isinstance(body, dict) or "audit" in body:
+        if (
+            not isinstance(body, dict)
+            or "audit" in body
+            or "evidence_from" in body
+            or (body.get("evidence") and body.get("ai") is not True)
+        ):
             abort(400)
         conn = setup(db())
         with conn:

@@ -13,7 +13,7 @@
 <label>PubMed 检索式<input id="query" maxlength="1500" placeholder="留空使用本地课题，填写后先更新文献"></label>
 <div class="row">
 <label>模型阅读上限 <input type="number" min="1" max="24" value="8" id="limit"></label>
-<div class="actions"><button id="map">更新图谱与队列</button><button id="generate" class="primary">生成 AI 综述</button></div>
+<div class="actions"><button id="map">更新图谱与队列</button><button id="generate" class="primary">生成 AI 综述</button><button id="extract">构建证据图谱</button></div>
 </div>
 <small id="model"></small>
 <div class="actions"><button id="watch">每日监测</button><span id="schedule"></span></div>
@@ -25,5 +25,6 @@
 <section class="box" id="content"></section>
 </section>
 </main>
+<script src="/static/knowledge.js"></script>
 <script src="/static/research.js"></script>
 </html>

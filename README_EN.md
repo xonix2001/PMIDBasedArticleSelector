@@ -14,6 +14,8 @@ Files and notes are processed in the current tab. No automatic backup. File size
 
 Use the [research worker and Agent API](review/README.md) for screening prioritization, topic timelines, citation graphs, scheduled updates and optional model synthesis and claim-by-claim review with passage-level links to PubMed abstracts.
 
+Evidence tasks extract seven fields per paper and link proposed hypotheses to source sentences. Inspect study differences, request a separate review of each discussion and export an Excel workbook. The optional [local MCP server](review/MCP.md) defaults to read-only tools.
+
 The local workspace supports PubMed searches, PMID lists, project history, publication alerts, Crossref counts, optional translation and Excel export. It does not sync with the browser edition. Use Python 3.11+ and uv in the repository root.
 
 ```bash
