@@ -16,6 +16,8 @@ Use the [research worker and Agent API](review/README.md) for screening prioriti
 
 Evidence tasks extract seven fields per paper and link proposed hypotheses to source sentences. Inspect study differences, request a separate review of each discussion and export an Excel workbook. The optional [local MCP server](review/MCP.md) defaults to read-only tools.
 
+[Full text enrichment](review/README.md#从摘要图谱核对开放正文) adds selected CC BY and CC0 PMC passages to an existing evidence graph. Inspect coverage and source sentences, then use `review/verify.py` to check a saved job against current public records without making model calls. Matching quotations alone cannot establish that a conclusion follows.
+
 The local workspace supports PubMed searches, PMID lists, project history, publication alerts, Crossref counts, optional translation and Excel export. It does not sync with the browser edition. Use Python 3.11+ and uv in the repository root.
 
 ```bash

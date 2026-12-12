@@ -59,7 +59,11 @@ class TestMCP(unittest.IsolatedAsyncioTestCase):
 
         server = create_server(allow_model_jobs=True)
         request.return_value = {"id": 12}
-        for kind, key in [("evidence", "evidence_from"), ("audit", "audit")]:
+        for kind, key in [
+            ("evidence", "evidence_from"),
+            ("audit", "audit"),
+            ("fulltext", "fulltext_from"),
+        ]:
             _, result = await server.call_tool(
                 "submit_model_job", {"project": "Sleep", "source_id": 2, "kind": kind}
             )
@@ -147,3 +151,79 @@ class TestMCP(unittest.IsolatedAsyncioTestCase):
         del result["audit"]
         _, out = await server.call_tool("get_hypothesis", {**args, "number": 2})
         self.assertIsNone(out["review"])
+
+    @patch("mcp_server._request")
+    async def test_fulltext_and_abstract_snapshot(self, request):
+        from mcp_server import create_server
+
+        server = create_server()
+        record = {
+            "pmid": "321",
+            "status": "included",
+            "filled": ["statistics"],
+            "reason": "已补充",
+        }
+        summary = {
+            "source": 6,
+            "papers": [
+                record,
+                {"pmid": "123", "status": "unavailable", "reason": "无全文"},
+            ],
+        }
+        entry = {"pmid": "321", "paragraph": 4, "quote": "abc", "start": 1, "end": 4}
+        pmc = {
+            **entry,
+            "pmcid": "PMC312",
+            "source": "pmc",
+            "license": "CC BY",
+            "section": "Results",
+            "fulltext_hash": "body hash",
+        }
+        evidence = {
+            "321:4:1": {**entry, "abstract_hash": "abstract hash"},
+            "321:body:4:1": pmc,
+        }
+        job = {
+            "id": 22,
+            "status": "done",
+            "created": "test",
+            "stale": False,
+            "spec": {
+                "ai": True,
+                "question": "sleep",
+                "evidence_from": 2,
+                "fulltext_from": 6,
+                "evidence": True,
+            },
+            "result": {
+                "graph": {"nodes": []},
+                "knowledge": {
+                    "fulltext": summary,
+                    "studies": [{"pmid": "321", "kind": "实证结果"}],
+                    "evidence": evidence,
+                },
+            },
+        }
+        args = {"project": "Sleep", "job_id": 22}
+        request.return_value = job
+        _, out = await server.call_tool("task_summary", args)
+        self.assertEqual(
+            (out["kind"], out["source"], out["fulltext"]), ("fulltext", 6, summary)
+        )
+        _, out = await server.call_tool("get_study", {**args, "pmid": "321"})
+        self.assertEqual(out["fulltext"], record)
+        _, out = await server.call_tool("get_evidence", {**args, "ref": "321:body:4:1"})
+        self.assertEqual(out["source"], "pmc")
+        self.assertEqual(out["fulltext_hash"], pmc["fulltext_hash"])
+        self.assertEqual(out["europepmc_url"], "https://europepmc.org/articles/PMC312")
+        self.assertNotIn("abstract_hash", out)
+        _, out = await server.call_tool("get_evidence", {**args, "ref": "321:4:1"})
+        self.assertEqual(out["source"], "abstract")
+        self.assertEqual(out["abstract_hash"], "abstract hash")
+        self.assertNotIn("fulltext_hash", out)
+        job["spec"]["audit"] = 22
+        request.return_value = {"jobs": [job]}
+        _, out = await server.call_tool("list_tasks", {"project": "Sleep"})
+        self.assertEqual(
+            (out["tasks"][0]["kind"], out["tasks"][0]["source"]), ("audit", 22)
+        )

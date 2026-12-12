@@ -8,9 +8,11 @@ from xml.etree.ElementTree import ParseError
 
 import audit
 import evidence_export
+import fulltext
 import knowledge
 import pubmed
 import requests
+import verify
 from flask import abort, g, request, send_file
 from network import digest, fingerprints, network
 from synthesis import SYSTEM, changes, select, synthesize
@@ -80,7 +82,11 @@ def previous(conn, project, question, ai=False, *, evidence=False):
         (project,),
     ):
         spec = json.loads(r["spec"])
-        if spec.get("audit") or bool(spec.get("evidence")) != evidence:
+        if (
+            spec.get("audit")
+            or spec.get("fulltext_from")
+            or bool(spec.get("evidence")) != evidence
+        ):
             continue
         if spec["question"] == question and (not ai or spec["ai"]):
             return {"id": r["id"], **json.loads(r["result"])}
@@ -100,6 +106,8 @@ def execute(conn, spec, get_papers, save):
     last = previous(conn, g.project, question, evidence=extract)
     if extract and spec["model"] != os.getenv("REVIEW_MODEL"):
         raise ValueError("任务模型配置已改变，请重新提交")
+    if spec.get("fulltext_from"):
+        return fulltext.enhance(conn, g.project, spec, get_papers())
     if spec.get("evidence_from"):
         rows = get_papers()
         return knowledge.from_snapshot(
@@ -230,7 +238,17 @@ def register(app, db, get_papers, save, now):
         if request.method == "POST":
             try:
                 body = request.get_json()
-                if isinstance(body, dict) and "evidence_from" in body:
+                if isinstance(body, dict) and "fulltext_from" in body:
+                    if set(body) != {"fulltext_from"} or not os.getenv("REVIEW_MODEL"):
+                        return {"error": "请只提交摘要图谱编号并确保已配置模型"}, 400
+                    try:
+                        original, _ = fulltext.source(
+                            conn, g.project, body["fulltext_from"], get_papers()
+                        )
+                    except ValueError as exc:
+                        return {"error": str(exc)}, 400
+                    spec = {**original, **body, "model": os.environ["REVIEW_MODEL"]}
+                elif isinstance(body, dict) and "evidence_from" in body:
                     if set(body) != {"evidence_from"} or not os.getenv("REVIEW_MODEL"):
                         return {"error": "请只提交原综述编号并确保已配置模型"}, 400
                     source_id = body["evidence_from"]
@@ -303,6 +321,24 @@ def register(app, db, get_papers, save, now):
             ),
         }
 
+    verifying = threading.Lock()
+
+    @app.post("/research/jobs/<int:jid>/verify")
+    def check_sources(jid):
+        if request.get_json() != {}:
+            return {"error": "只接受空 JSON 对象，引用由本机任务提供"}, 400
+        snapshot = job(jid)
+        if not verifying.acquire(blocking=False):
+            return {"error": "已有原句核验进行中，请稍后再试"}, 409
+        try:
+            return verify.verify(snapshot)
+        except (requests.RequestException, ParseError, KeyError, AttributeError):
+            return {"error": "文献接口或解析失败，本次未完成核验"}, 502
+        except ValueError as exc:
+            return {"error": str(exc)[:200]}, 400
+        finally:
+            verifying.release()
+
     @app.get("/research/jobs/<int:jid>/evidence.xlsx")
     def export_evidence(jid):
         snapshot = job(jid)
@@ -320,6 +356,7 @@ def register(app, db, get_papers, save, now):
         if (
             not isinstance(body, dict)
             or "audit" in body
+            or "fulltext_from" in body
             or "evidence_from" in body
             or (body.get("evidence") and body.get("ai") is not True)
         ):

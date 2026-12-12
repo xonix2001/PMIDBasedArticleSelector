@@ -76,11 +76,15 @@ def _row(tab, values):
     return cells
 
 
-def _link(cell, tab=None, row=2):
+def _link(cell, tab=None, row=2, *, pmc=False):
     if tab is not None:
         cell.hyperlink = Hyperlink(
             ref=cell.coordinate, location=f"'{tab.title}'!A{row}"
         )
+    elif pmc:
+        if not re.fullmatch("PMC[0-9]+", str(cell.value)):
+            return
+        cell.hyperlink = f"https://europepmc.org/articles/{cell.value}"
     elif re.fullmatch("[1-9][0-9]{0,8}", str(cell.value)):
         cell.hyperlink = f"https://pubmed.ncbi.nlm.nih.gov/{cell.value}/"
     else:
@@ -88,10 +92,21 @@ def _link(cell, tab=None, row=2):
     cell.font = Font(color=BLUE, underline="single")
 
 
-def _passages(tab, evidence):
+def _passages(tab, evidence, with_body):
     positions = {}
     for key, entry in evidence.items():
         quote, context = entry["quote"], entry["context"]
+        is_body = entry.get("source") == "pmc"
+        extra = (
+            [
+                "正文" if is_body else "摘要",
+                entry.get("pmcid"),
+                entry.get("section"),
+                entry.get("license"),
+            ]
+            if with_body
+            else []
+        )
         positions[key] = tab.max_row + 1
         # Preserve long paragraphs beyond Excel's cell limit. Offsets are relative
         # to the whole paragraph, not to these display chunks.
@@ -107,12 +122,77 @@ def _passages(tab, evidence):
                     context[start : start + 900],
                     entry["start"],
                     entry["end"],
-                    entry["abstract_hash"],
-                    entry["title"],
+                    entry["fulltext_hash" if is_body else "abstract_hash"],
+                    entry.get("title"),
+                    *extra,
                 ],
             )
             _link(cells[1])
+            if with_body and is_body:
+                _link(cells[11], pmc=True)
     return positions
+
+
+def _coverage(book, overview, fulltext, extracted, study_positions):
+    papers = fulltext["papers"]
+    statuses = {
+        "included": "已纳入",
+        "skipped": "已跳过",
+        "unavailable": "不可用",
+        "error": "处理失败",
+    }
+    filled_count = max((len(p.get("filled", [])) for p in papers), default=0)
+    tab = _sheet(
+        book,
+        "全文覆盖",
+        [
+            ("PMID", 15),
+            ("PMCID", 20),
+            ("处理状态", 16),
+            ("说明", 46),
+            ("纳入段数", 14),
+            ("正文段数", 14),
+            ("许可", 25),
+            ("正文 SHA-256", 36),
+            ("研究提取", 18),
+            *[(f"补齐字段 {i + 1}", 23) for i in range(filled_count)],
+        ],
+        "C2",
+    )
+    for p in papers:
+        filled = p.get("filled", [])
+        cells = _row(
+            tab,
+            [
+                p["pmid"],
+                p.get("pmcid"),
+                statuses[p["status"]],
+                p["reason"],
+                p.get("included_paragraphs"),
+                p.get("total_paragraphs"),
+                p.get("license"),
+                p.get("fulltext_hash"),
+                "查看研究字段",
+                *[FIELDS[k] for k in filled],
+            ],
+        )
+        _link(cells[0])
+        _link(cells[1], pmc=True)
+        first = study_positions[p["pmid"]]
+        _link(cells[8], extracted, first)
+        for i, key in enumerate(filled, 9):
+            _link(cells[i], extracted, first + list(FIELDS).index(key))
+    included = sum(p["status"] == "included" for p in papers)
+    total = sum(len(p.get("filled", [])) for p in papers)
+    nav = _row(
+        overview,
+        [
+            tab.title,
+            f"纳入 {included} / {len(papers)} 篇正文，补齐 {total} 个字段。点击 PMCID 打开 Europe PMC，点击补齐字段查看依据。",
+        ],
+    )
+    _link(nav[0], tab, 1)
+    _row(overview, ["全文增强来源图谱编号", fulltext["source"]])
 
 
 def workbook(job):
@@ -121,6 +201,8 @@ def workbook(job):
     audit = job["result"].get("audit") or {}
     has_review = audit.get("scope") == "discussion"
     studies, hypotheses = data["studies"], data["hypotheses"]
+    fulltext = data.get("fulltext")
+    with_body = fulltext is not None
     book = Workbook()
     book.remove(book.active)
     book.properties.title = "PMID Review · 证据图谱"
@@ -131,6 +213,13 @@ def workbook(job):
     for study in studies:
         for key, title in FIELDS.items():
             field = study["fields"].get(key) or {}
+            sources = []
+            if with_body:
+                labels = {
+                    "正文" if data["evidence"][ref].get("source") == "pmc" else "摘要"
+                    for ref in field.get("refs", [])
+                }
+                sources.append("、".join(sorted(labels)))
             rows.append(
                 (
                     [
@@ -142,6 +231,7 @@ def workbook(job):
                         study["title"],
                         study.get("kind"),
                         study.get("types"),
+                        *sources,
                     ],
                     field.get("refs", []),
                 )
@@ -174,12 +264,13 @@ def workbook(job):
         [
             ("PMID", 15),
             ("字段", 22),
-            ("摘要提取内容", 60),
+            ("提取内容" if with_body else "摘要提取内容", 60),
             ("年份", 10),
             ("出版提示", 20),
             ("论文标题", 46),
             ("研究类型", 16),
             ("PubMed 文献类型", 37),
+            *([("证据来源", 16)] if with_body else []),
             *ref_columns(rows),
         ],
         "C2",
@@ -205,15 +296,20 @@ def workbook(job):
             ("段号", 10),
             ("分片", 10),
             ("引用原句", 60),
-            ("所在摘要段落", 78),
+            ("所在段落" if with_body else "所在摘要段落", 78),
             ("起点", 10),
             ("终点", 10),
-            ("摘要 SHA-256", 36),
+            ("来源 SHA-256" if with_body else "摘要 SHA-256", 36),
             ("论文标题", 48),
+            *(
+                [("来源", 12), ("PMCID", 20), ("正文章节", 32), ("许可", 24)]
+                if with_body
+                else []
+            ),
         ],
         "C2",
     )
-    positions = _passages(passages, data["evidence"])
+    positions = _passages(passages, data["evidence"], with_body)
     study_positions = {}
     discussion_rows = {}
     for tab, items in ((extracted, rows), (matrix, comparisons)):
@@ -268,9 +364,6 @@ def workbook(job):
                 _link(cells[i], passages, positions[ref])
             if values[1] != "支持":
                 cells[1].fill = PatternFill("solid", fgColor="FFE4BD")
-    for tab in book.worksheets[1:]:
-        tab.auto_filter.ref = tab.dimensions
-
     spec = job["spec"]
     for tab, description in (
         (
@@ -294,6 +387,10 @@ def workbook(job):
             ],
         )
         _link(nav[0], review, 1)
+    if with_body:
+        _coverage(book, overview, fulltext, extracted, study_positions)
+    for tab in book.worksheets[1:]:
+        tab.auto_filter.ref = tab.dimensions
     for key, value in (
         ("课题", job["project"]),
         ("研究问题", spec.get("question")),
@@ -311,7 +408,12 @@ def workbook(job):
         ("图谱生成调用数", 0 if data.get("reused") else len(data.get("calls", []))),
         (
             "使用范围",
-            "模型按摘要提取。未提取不代表不存在。假设、讨论和待验证问题均须回看原文核实。",
+            (
+                "证据来自摘要与纳入的正文段落。段号分别按摘要和正文计数。"
+                if with_body
+                else "模型按摘要提取。"
+            )
+            + "未提取不代表不存在。假设、讨论和待验证问题均须回看原文核实。",
         ),
     ):
         _row(overview, [key, value])

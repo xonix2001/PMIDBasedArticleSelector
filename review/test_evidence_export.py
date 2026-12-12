@@ -160,3 +160,87 @@ class TestEvidenceExport(unittest.TestCase):
         self.assertEqual(meta["审稿来源图谱编号"], 6)
         self.assertEqual(meta["审稿 input_tokens"], 42)
         self.assertEqual(meta["input_tokens"], 31)
+
+    def test_fulltext_links_and_audit(self):
+        job = sample()
+        k = job["result"]["knowledge"]
+        ref = "10:body:8:1"
+        source = {
+            "pmid": "10",
+            "pmcid": "PMC1001",
+            "license": "CC BY 4.0",
+            "fulltext_hash": "b" * 64,
+        }
+        k["fulltext"] = {
+            "source": 5,
+            "papers": [
+                {
+                    **source,
+                    "status": "included",
+                    "reason": "已提取",
+                    "included_paragraphs": 6,
+                    "total_paragraphs": 19,
+                    "filled": ["limitations"],
+                },
+                {
+                    "pmid": "20",
+                    "status": "skipped",
+                    "reason": "未授权",
+                    "pmcid": "PMC123/../../",
+                },
+            ],
+        }
+        k["evidence"][ref] = {
+            **source,
+            "source": "pmc",
+            "paragraph": 8,
+            "section": "Discussion",
+            "context": "研究局限。",
+            "quote": "研究局限",
+            "start": 0,
+            "end": 4,
+            "title": "Study",
+        }
+        k["studies"][0]["fields"]["limitations"] = {"text": "研究局限", "refs": [ref]}
+        k["hypotheses"][0]["discussion"]["refs"].append(ref)
+        url = "https://europepmc.org/articles/PMC1001"
+        book = load_workbook(workbook(job))
+        quotes = book["原句索引"]
+        self.assertEqual(quotes["I2"].value, "a" * 64)
+        self.assertEqual(quotes["I4"].value, "b" * 64)
+        self.assertEqual(quotes["K2"].value, "摘要")
+        self.assertEqual(quotes["K4"].value, "正文")
+        self.assertEqual(quotes["L4"].hyperlink.target, url)
+        self.assertEqual(quotes["M4"].value, "Discussion")
+        self.assertEqual(quotes["N4"].value, "CC BY 4.0")
+        self.assertEqual(quotes["C4"].value, 8)
+        self.assertEqual(book["研究提取"]["I8"].value, "正文")
+        self.assertEqual(book["研究提取"]["J8"].hyperlink.location, "'原句索引'!A4")
+        coverage = book["全文覆盖"]
+        self.assertEqual(coverage["B2"].hyperlink.target, url)
+        self.assertEqual(coverage["E2"].value, 6)
+        self.assertEqual(coverage["F2"].value, 19)
+        self.assertEqual(coverage["J2"].value, "局限")
+        self.assertEqual(coverage["J2"].hyperlink.location, "'研究提取'!A8")
+        self.assertIsNone(coverage["B3"].hyperlink)
+        self.assertEqual(coverage["D3"].value, "未授权")
+        self.assertEqual(dict(book["任务概览"].values)["全文增强来源图谱编号"], 5)
+        job["result"]["audit"] = {
+            "scope": "discussion",
+            "source": 7,
+            "model": "reader",
+            "flagged": 0,
+            "reviews": [
+                {
+                    "id": 1,
+                    "verdict": "支持",
+                    "reason": "有依据",
+                    "revision": "",
+                    "refs": [ref],
+                }
+            ],
+        }
+        audited = load_workbook(workbook(job))
+        self.assertEqual(len(audited.sheetnames), 6)
+        self.assertEqual(audited["讨论审稿"]["F2"].hyperlink.location, "'原句索引'!A4")
+        self.assertEqual(audited["全文覆盖"]["B2"].hyperlink.target, url)

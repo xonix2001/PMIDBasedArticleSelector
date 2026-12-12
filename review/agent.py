@@ -22,6 +22,11 @@ def main():
     mode.add_argument("--stop-watch", action="store_true")
     mode.add_argument("--job", type=int)
     mode.add_argument(
+        "--fulltext-from",
+        type=int,
+        help="Enrich a completed abstract evidence graph with open PMC passages",
+    )
+    mode.add_argument(
         "--evidence-from",
         type=int,
         help="Extract evidence for a completed synthesis sample",
@@ -40,6 +45,7 @@ def main():
         parser.error("--reviewer requires --audit")
     if args.evidence and (
         args.audit is not None
+        or args.fulltext_from is not None
         or args.evidence_from is not None
         or args.job is not None
         or args.list
@@ -65,13 +71,22 @@ def main():
             timeout=30,
         )
         if not response.ok:
-            raise ValueError(f"HTTP {response.status_code}")
+            detail = (
+                response.json().get("error", "")
+                if response.headers.get("Content-Type", "").startswith(
+                    "application/json"
+                )
+                else ""
+            )
+            raise ValueError(f"HTTP {response.status_code} {detail}".strip())
         return response.json()
 
     if args.list:
         return call("jobs")
     if args.watch or args.stop_watch:
         return call("watch", {**spec, "enabled": args.watch})
+    if args.fulltext_from is not None:
+        spec = {"fulltext_from": args.fulltext_from}
     if args.evidence_from is not None:
         spec = {"evidence_from": args.evidence_from}
     if args.audit is not None:

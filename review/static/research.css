@@ -89,3 +89,12 @@ circle.contrast{stroke:#dc6b20;stroke-width:2}
 .kg-citations[open]{padding-left:8px;border-left:2px solid #add2c6}
 #content .knowledge .kg-citations>summary{font-weight:600}
 .kg-scroll tbody th .alert{color:#945127}
+.kg-fulltext{margin:14px 0;background:#edf6f5;padding:13px 16px;border-radius:10px}
+.kg-fulltext>b,.kg-provenance b:not(.alert){color:#145a50}
+.kg-fulltext.kg-tools small{flex:1 1 240px}
+.kg-coverage{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start;padding:10px 0;border-top:1px solid var(--border)}
+.kg-coverage:first-of-type{margin-top:10px}
+.kg-provenance{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 12px;font-size:14px}
+.kg-inspector .kg-provenance{margin:10px 0}
+.kg-body-ref{color:#235984}
+@media(max-width:600px){.kg-coverage{grid-template-columns:minmax(0,1fr);justify-items:start;gap:8px}}

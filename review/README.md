@@ -121,10 +121,46 @@ uv pip install -r review/requirements.txt
 | POST /research/jobs?project=Sleep，正文 `{"audit":8}` | 审查图谱讨论，可选 reviewer |
 | GET /research/jobs/8/evidence.xlsx?project=Sleep | 导出该快照，使用审稿任务编号可包含审稿表 |
 
-结果在 `result.knowledge`。studies 按 PMID 关联字段，hypotheses 的 links 描述各研究对假设的关系，discussion 和 gap 分别记录讨论与待验证问题。refs 须在同一任务的 knowledge.evidence 中查找。讨论审稿位于 result.audit，scope 为 discussion，reviews 的 id 从 1 开始对应假设顺序。原句来自 PubMed 摘要，不覆盖全文。
+结果在 `result.knowledge`。studies 按 PMID 关联字段，hypotheses 的 links 描述各研究对假设的关系，discussion 和 gap 分别记录讨论与待验证问题。refs 须在同一任务的 knowledge.evidence 中查找。讨论审稿位于 result.audit，scope 为 discussion，reviews 的 id 从 1 开始对应假设顺序。此处的图谱以 PubMed 摘要为依据。可按下方步骤单独补充开放正文。
 
 ### 成本与更新
 
 每轮最多 24 篇。每 8 篇一批提取，有至少两篇实证结果时再进行一次跨研究比较。模型服务可能按调用计费。缓存按课题隔离，模型、研究问题、提示词和输入一致时可复用已通过字段校验的批次。跨研究比较失败后可重新提交；同一问题最近一次证据任务的输入签名相同时复用整张图谱。usage 是服务返回的 token 统计，不是费用账单。
 
 UI 默认监测不调用模型。若需每日自动生成证据图谱，命令行使用 `--watch --evidence --ai` 并提供 `--question` 和 `--query`，会覆盖该课题的原有监测，可能持续计费。旧研究的结果与讨论会用于匹配可能受更新影响的证据；直接提取和固定综述样本两种方式应明确区分。每次更新仅分析本轮样本，不保证覆盖所有历史研究。通过 `--stop-watch` 关闭。
+
+## 从摘要图谱核对开放正文
+
+在摘要证据图谱中点「用开放全文补充证据」。如果打开的是讨论审稿，按钮会回到该审稿的来源图谱取样。完成后，展开「逐篇查看正文来源、许可和补齐项」。点击一篇论文，核对结果、统计数据和研究局限的原句，或回到原摘要图谱对照。全文版 Excel 增加「全文覆盖」表。
+
+```bash
+# 8 为已完成的摘要图谱编号，13 为示例全文任务编号
+.venv/bin/python review/agent.py Sleep --fulltext-from 8 > fulltext.json
+.venv/bin/python review/agent.py Sleep --audit 13 > audited.json
+# 对已下载的任务重新获取公开来源，不依赖本地工作台或模型
+.venv/bin/python review/verify.py audited.json > source-check.json
+```
+
+| 请求 | 作用 |
+|---|---|
+| POST /research/jobs?project=Sleep，提交 `{"fulltext_from":8}` | 从同一课题的普通摘要证据图谱派生新图谱。限 1–8 篇实证研究，研究方案与综述保留摘要记录 |
+| POST /research/jobs/13/verify?project=Sleep，提交 `{}` | 同步联网核验该任务的引文，不改动原快照。可核验综述、图谱及审稿 |
+| GET /research/jobs/13/evidence.xlsx?project=Sleep | 下载含正文来源与段落索引的工作簿 |
+
+**来源和范围**
+
+1. 工作台在入队和执行时核对课题的本地文献指纹。它向 [Europe PMC](https://europepmc.org/RestfulWebService) 查询实证论文的 PMID，再用 [NCBI PMC](https://pmc.ncbi.nlm.nih.gov/tools/developers/) EFetch 批量读取标为开放获取的 JATS XML，交叉核对 PMID 与 PMCID。首版仅自动选取文章许可元数据明确为 CC BY 或 CC0 的正文。若记录缺失、许可不符或编号无法唯一核对，会说明原因并沿用摘要。识别到 PMC 撤稿关联等风险标记时停止比较。来源接口整体失败时任务可能失败。分享与再利用请逐篇查阅[原文许可](https://pmc.ncbi.nlm.nih.gov/tools/openftlist/)和署名要求。
+2. 正文段号从 1 开始，按可解析的叙述段落顺序编号。优先选取作者讨论的局限、样本、结果和方法，按英文标题和关键词排序，每篇选段与章节标题合计最多 22,000 字符。只取不超过 5,000 字符的段落。忽略图表、补充材料、含公式标签的段落等。未解析 PDF 页码、表格或图像。不要把正文选段当作通读全文。
+3. 引文键为 `PMID:body:段号:句序号`，原摘要仍为 `PMID:段号:句序号`。正文使用规范化文本，折叠空白，以 `^(...)` 和 `_(...)` 表示上下标，文献交叉引用用方括号分开。段落内偏移采用 Unicode 字符位置。fulltext_hash 是按顺序对全部解析出的章节名与段落文本做 JSON 序列化后的 SHA-256，未对 PDF 或原 XML 文件计算。按键查看载有引文的章节、完整段落、PMCID 和许可。分句和段号可能随解析规则或原文版本改变。
+4. 模型逐篇获得研究问题、论文元数据、摘要和选段。每篇最多调用一次，有新字段且至少两篇可比时再比较一次。研究问题、模型、提示词和输入相同的已核准提取可复用。重新检查会访问外部文献接口，材料变化可能引发新的模型费用。每日监测不会自动发起全文任务。
+5. 仅用有正文引用的新字段补充或更新研究卡。非统计字段中的阿拉伯数字若未在引句找到相同数字，会放弃该字段的改写并记录原因。统计量须逐字出现在一条正文引句里，程序还排除部分方法段、判定阈值和样本计数。这些规则无法核实所有单位、正负号、指标对应关系或作者归属。必须核查原始报告，尤其注意讨论部分可能转述其他研究。
+
+**供 Agent 使用**
+
+`result.knowledge.fulltext.source` 为来源图谱编号。`papers` 中每篇都有 status 与 reason，成功取段时有 included_paragraphs 和 total_paragraphs。filled 表示摘要空缺已补齐，revised 表示原字段已重新提取，rejected 记录因数字未匹配而保留原状态的字段。unchanged 为真时沿用原图谱的研究卡和讨论。未取到正文的论文仍可能按原摘要参加比较。全文图谱与审稿均不覆盖原图谱，也不会替换每日监测基准。
+
+**重新核验来源**
+
+在「复核」中点「联网核验原句」，可下载本次核验记录。命令行脚本接受完整的单个任务 JSON，也支持标准输入 `-`。核验会把被引 PMID 发给 PubMed，有正文引用时还会查询 Europe PMC 与 PMC。不会发送研究问题、笔记或模型生成的文字，不消耗模型额度。
+
+核验结果的 counts 汇总逐句状态。refs 中的 uses 指向研究字段、假设关系、讨论或审稿条目。match 要求原句、段落上下文、位置、标题和来源指纹等一致。撤稿、来源未返回、引句或上下文变化、指纹变化会分别报告。publication_flags 列出当前 PubMed 出版提示，也请逐项核实。命令行退出码 0 表示全部匹配，1 表示存在未匹配项，2 表示输入或请求异常。匹配成功只能说明核对时能从所用接口和解析版本复现这些引文，不能证明论文可靠、样本无偏或讨论得到充分支持。

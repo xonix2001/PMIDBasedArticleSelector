@@ -98,6 +98,7 @@ def validate_studies(output, docs):
             raise ValueError(f"PMID {pmid} 研究类型与文献记录不符")
         _shape(row["fields"], FIELDS)
         fields = {}
+        rejected = []
         for name in FIELDS:
             item = row["fields"][name]
             if item is None:
@@ -115,12 +116,52 @@ def validate_studies(output, docs):
                 or not re.search(r"\d", field["text"])
             ):
                 raise ValueError(f"PMID {pmid} 的统计量未逐字匹配原句")
+            if "sections" in p and not _check_supplement(name, field, p, quotes):
+                rejected.append(name)
+                fields[name] = None
+                continue
             fields[name] = field
-        if not any(fields.values()):
+        if not any(fields.values()) and "sections" not in p:
             raise ValueError(f"PMID {pmid} 没有任何可溯源字段")
         stored[pmid] = {k: p[k] for k in ("pmid", "title", "year", "flags", "types")}
         stored[pmid].update(kind=kind, fields=fields)
+        if rejected:
+            stored[pmid]["rejected"] = rejected
     return [stored[k] for k in expected]
+
+
+def _check_supplement(name, field, doc, quotes):
+    # Validate before writing to the extraction cache and on every cache hit.
+    refs = field["refs"]
+    body = [r for r in refs if ":body:" in r]
+    if not body:
+        return True  # Abstract-only rewrites are discarded by the caller.
+    if name == "statistics":
+        section = doc["sections"][body[0].rsplit(":", 1)[0]]
+        quote = doc["sentences"][body[0]]
+        if (
+            len(refs) != 1
+            or field["text"] not in quote
+            or re.search(
+                r"\b(?:significance (?:level|threshold)|threshold (?:for|of)|considered (?:statistically )?significant)\b",
+                quote,
+                re.IGNORECASE,
+            )
+            or re.search(
+                r"\b(?:methods?|statistical analysis)\b", section, re.IGNORECASE
+            )
+            and not re.search(r"\bresults?\b", section, re.IGNORECASE)
+            or re.fullmatch(
+                r"(?:n\s*=\s*)?\d+(?: (?:patients|participants|subjects))?",
+                field["text"],
+                re.IGNORECASE,
+            )
+        ):
+            raise ValueError(f"PMID {doc['pmid']} 需要正文结果中可直接定位的统计量")
+    numbers = r"\d+(?:\.\d+)?"
+    used = set(re.findall(numbers, field["text"]))
+    available = set(re.findall(numbers, " ".join(quotes)))
+    return used.issubset(available)
 
 
 def comparable(studies, bank):
@@ -217,8 +258,8 @@ def prepare(rows, ids):
     return docs, bank
 
 
-def _extract(part, question, model, calls, cache):
-    signature = digest([EXTRACT, model, question, part])
+def extract(part, question, model, calls, cache, system=EXTRACT):
+    signature = digest([system, model, question, part])
     if cache:
         conn, project = cache
         saved = conn.execute(
@@ -227,9 +268,9 @@ def _extract(part, question, model, calls, cache):
         ).fetchone()
         if saved:
             return validate_studies(json.loads(saved[0]), part)
-    raw = call(EXTRACT, {"question": question, "papers": part}, model, calls)
+    raw = call(system, {"question": question, "papers": part}, model, calls)
     validated = validate_studies(raw, part)
-    if cache:
+    if cache and not any(s.get("rejected") for s in validated):
         # Only cache fully validated batches. A failed cross-study call can be
         # retried without resending these abstracts or paying for extraction again.
         with conn:
@@ -249,13 +290,31 @@ def build(rows, ids, question, model, source=None, cached=None, cache=None):
     studies = []
     for i in range(0, len(docs), BATCH):
         part = docs[i : i + BATCH]
-        studies.extend(_extract(part, question, model, calls, cache))
+        studies.extend(extract(part, question, model, calls, cache))
     reused_batches = (len(docs) + BATCH - 1) // BATCH - len(calls)
+    return assemble(
+        studies, bank, question, model, source, calls, signature, reused_batches
+    )
+
+
+def assemble(
+    studies,
+    bank,
+    question,
+    model,
+    source,
+    calls,
+    signature,
+    reused_batches,
+    *,
+    compare=COMPARE,
+    previous_hypotheses=None,
+):
     packets = comparable(studies, bank)
-    hypotheses = []
-    if len(packets) >= 2:
+    hypotheses = previous_hypotheses or []
+    if previous_hypotheses is None and len(packets) >= 2:
         raw = call(
-            COMPARE, {"question": question, "papers_by_pmid": packets}, model, calls
+            compare, {"question": question, "papers_by_pmid": packets}, model, calls
         )
         hypotheses = validate_hypotheses(raw, packets, bank)
     used = dict.fromkeys(

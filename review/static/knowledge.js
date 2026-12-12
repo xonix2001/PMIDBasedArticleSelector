@@ -1,8 +1,47 @@
+let fulltextPending=false
+function fulltextControls(parent,task,count){
+  const source=task.result.audit?.source||task.id
+  const existing=historyJobs.find(j=>j.status==='done'&&j.spec.fulltext_from===source&&!j.spec.audit)
+  const controls=el(parent,'div','','kg-fulltext kg-tools')
+  if(existing){
+    el(controls,'button','查看全文增强图谱 #'+existing.id).onclick=()=>run(()=>refresh(existing.id,true))
+    el(controls,'small','摘要图谱 #'+source+' 已有全文增强版本。')
+  }
+  const warning=task.stale?'课题已有变化，请用当前课题重新构建证据图谱。':
+    count>8?'本轮实证论文超过 8 篇，请缩小样本后重新构建图谱。':
+    !count?'本轮没有实证结果可补充。':!model?'请先配置模型。':''
+  const btn=el(controls,'button',existing?'重新检查开放全文':'用开放全文补充证据')
+  btn.disabled=Boolean(warning||busy||fulltextPending)
+  const note=el(controls,'small',warning||'将向 Europe PMC 查询 PMID、向 NCBI 获取正文，并把问题、摘要和 CC BY 或 CC0 正文选段发送至 '+model+'。本轮 '+count+' 篇实证论文（上限 8 篇），最多调用模型 '+(count+1)+' 次，可能产生费用。')
+  btn.onclick=()=>run(async()=>{
+    if(btn.disabled||fulltextPending)return
+    btn.disabled=fulltextPending=true
+    try{
+      const result=await api('/research/jobs',{fulltext_from:source})
+      note.textContent='任务 #'+result.id+' 已提交。'
+      await refresh(result.id,true)
+    }finally{
+      fulltextPending=false
+      btn.disabled=busy
+    }
+  })
+}
+
+function pmcLink(parent,paper){
+  if(!/^PMC[0-9]+$/.test(paper.pmcid))return
+  const a=el(parent,'a',paper.pmcid+' · Europe PMC ↗')
+  a.href='https://europepmc.org/articles/'+paper.pmcid
+  a.target='_blank'
+  a.rel='noreferrer'
+}
+
 // Renders an immutable task snapshot. All paper and model text goes through textContent.
 function renderKnowledge(box, task){
   const k=task.result.knowledge
   const audit=task.result.audit
-  const {studies,hypotheses}=k
+  const {studies,hypotheses,fulltext}=k
+  const sources=new Map(fulltext?.papers.map(p=>[p.pmid,p]))
+  const empirical=studies.filter(p=>p.kind==='实证结果').length
   const fields=[
     ['question','研究问题'],['population','研究对象与样本'],['design','方法'],
     ['comparison','比较条件'],['result','主要结果'],['statistics','统计数据'],['limitations','局限']
@@ -15,14 +54,57 @@ function renderKnowledge(box, task){
   if(k.reused)info.append(' · 复用任务 #'+k.reused)
   else if(k.reused_batches)info.append(' · 复用 '+k.reused_batches+' 批已验证字段')
   const actions=el(meta,'div','','kg-tools')
-  const source=k.source||task.spec.evidence_from
+  if(fulltext){
+    el(actions,'button','返回摘要图谱 #'+fulltext.source).onclick=()=>run(()=>refresh(fulltext.source,true))
+  }
+  const source=task.spec.evidence_from||(!fulltext&&k.source)
   if(source){
     el(actions,'button','查看原综述 #'+source).onclick=()=>run(()=>refresh(source,true))
   }
   const excel=el(actions,'a','导出证据 Excel ↓')
   excel.href=url('/research/jobs/'+task.id+'/evidence.xlsx')
   el(root,'h2',task.spec.question)
-  el(root,'small','仅依据本轮摘要整理。关系与讨论由模型推断，请对照原句核实。未见差异不能证明两种条件等效。')
+  const scope=fulltext?'依据本轮摘要与可用的开放正文选段整理。':'仅依据本轮摘要整理。'
+  el(root,'small',scope+'关系与讨论由模型推断，请对照原句核实。未见差异不能证明两种条件等效。')
+
+  function studySource(parent,paper){
+    const line=el(parent,'div','','kg-provenance')
+    const labels={included:'已选取正文',skipped:'已跳过',unavailable:'未获得正文',error:'处理失败'}
+    el(line,'b',labels[paper.status]||'状态未知',paper.status==='error'?'alert':'')
+    if(paper.included_paragraphs!=null&&paper.total_paragraphs!=null){
+      el(line,'span','选取 '+paper.included_paragraphs+' / '+paper.total_paragraphs+' 段')
+    }
+    pmcLink(line,paper)
+    if(paper.license)el(line,'small',paper.license)
+    if(paper.reason)el(line,'span',paper.reason)
+    if(paper.filled?.length){
+      const labels=paper.filled.map(key=>fields.find(([k])=>k===key)?.[1]||key)
+      el(line,'b','补齐 '+labels.join('、'))
+    }
+    if(paper.revised?.length){
+      el(line,'span','重新提取 '+paper.revised.map(key=>fields.find(([k])=>k===key)?.[1]||key).join('、'))
+    }
+  }
+  if(fulltext){
+    const rows=fulltext.papers
+    const count=rows.filter(p=>p.status==='included').length
+    const filled=rows.reduce((total,p)=>total+(p.filled?.length||0),0)
+    const panel=el(root,'section','','kg-fulltext')
+    el(panel,'b','开放正文覆盖 '+count+' / '+empirical+' 篇实证研究 · 补齐 '+filled+' 项')
+    if(fulltext.unchanged)el(panel,'div','本轮未补充正文依据，研究字段和讨论均沿用来源图谱。')
+    const errors=rows.filter(p=>p.status==='error').length
+    if(errors)el(panel,'div',errors+' 篇处理失败，展开查看原因。','alert')
+    const sourceList=el(panel,'details','')
+    el(sourceList,'summary','逐篇查看正文来源、许可和补齐项')
+    for(const paper of rows){
+      const row=el(sourceList,'div','','kg-coverage')
+      const button=el(row,'button','PMID '+paper.pmid)
+      button.onclick=()=>showStudy(paper.pmid,true)
+      studySource(row,paper)
+    }
+  }else if(!task.spec.fulltext_from){
+    fulltextControls(root,task,empirical)
+  }
 
   function citations(parent,refs,group=false){
     if(group&&refs.length>3){
@@ -32,15 +114,24 @@ function renderKnowledge(box, task){
     for(const ref of refs){
       const e=k.evidence[ref]
       const detail=el(parent,'details','')
-      el(detail,'summary','PMID '+e.pmid+' · 摘要第 '+e.paragraph+' 段 · 句 '+ref.split(':').at(-1))
+      const body=e.source==='pmc'
+      const section=body&&e.section?' · '+e.section:''
+      const where=(body?'正文':'摘要')+'第 '+e.paragraph+' 段'
+      el(detail,'summary','PMID '+e.pmid+' · '+where+' · 句 '+ref.split(':').at(-1)+section,body?'kg-body-ref':'')
+
       detail.ontoggle=()=>{
-        // Delay rendering full abstract paragraphs until a reader requests them.
+        // Delay rendering full passages until a reader requests them.
         if(!detail.open||detail.childElementCount>1)return
         const chars=Array.from(e.context)
         const quote=el(detail,'blockquote',chars.slice(0,e.start).join(''))
         el(quote,'mark',e.quote)
         quote.append(chars.slice(e.end).join(''))
-        link(detail,e.pmid,'查看 PubMed 原文记录 ↗')
+        const links=el(detail,'div','','kg-tools')
+        if(body){
+          pmcLink(links,e)
+          if(e.license)el(links,'small',e.license)
+        }
+        link(links,e.pmid,'查看 PubMed 记录 ↗')
       }
     }
   }
@@ -52,7 +143,7 @@ function renderKnowledge(box, task){
       el(body,'div',value.text)
       citations(body,value.refs,true)
     }else{
-      el(body,'small','摘要中未提取到可定位的信息')
+      el(body,'small',fulltext?'本轮未提取到可定位的信息':'摘要中未提取到可定位的信息')
     }
   }
 
@@ -76,8 +167,12 @@ function renderKnowledge(box, task){
     if(paper.flags)el(line,'small',paper.flags,'alert')
     el(studyBody,'h3',paper.title)
     if(paper.types)el(studyBody,'small',paper.types)
+    const origin=sources.get(id)
+    if(origin)studySource(studyBody,origin)
     if(paper.kind==='研究方案')el(studyBody,'p','研究方案说明计划开展的工作，不能据此认定已观察到效果。','alert')
-    for(const [key,label] of fields)statement(studyBody,label,paper.fields[key])
+    for(const [key,label] of fields){
+      statement(studyBody,origin?.filled?.includes(key)?label+' · 正文补齐':label,paper.fields[key])
+    }
     if(hypotheses.length){
       el(studyBody,'button','↑ 返回假设与研究').onclick=()=>graph.scrollIntoView({block:'start'})
     }

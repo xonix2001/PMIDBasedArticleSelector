@@ -63,7 +63,8 @@ def packet(report):
     for item in claims:
         for key in item["refs"]:
             e = bank[key]
-            pid = f"{e['pmid']}:{e['paragraph']}"
+            segment = ":body" if e.get("source") == "pmc" else ""
+            pid = f"{e['pmid']}{segment}:{e['paragraph']}"
             text = e["context"]
             if (
                 key.rsplit(":", 1)[0] != pid
@@ -128,6 +129,8 @@ def review(report, jid, model=None):
     system = SYSTEM
     if scope == "discussion":
         system += "\n逐条审查跨研究讨论本身，特别核对每个比较维度在各组是否都有直接依据。区分直接对照和跨论文推断。不要推测未提供的假设或结论。"
+    if report.get("knowledge", {}).get("fulltext"):
+        system += "\n正文引用编号含 :body:，摘要编号不含该标记。原样保留编号。"
     signature = digest([jid, model, system, payload])
     body = json.dumps(payload, ensure_ascii=False)
     if len(body) > 150000:

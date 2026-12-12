@@ -31,6 +31,8 @@ function spec(ai){
   return {ai,question:$('question').value,query:$('query').value,limit:Number($('limit').value)}
 }
 function jobLabel(spec){
+  if(spec.audit&&spec.fulltext_from)return '讨论审查 · 全文图谱 #'+spec.audit+' '+(spec.reviewer||'')
+  if(spec.fulltext_from)return '全文增强 · 摘要图谱 #'+spec.fulltext_from
   if(spec.audit&&spec.evidence)return '讨论审查 · 图谱 #'+spec.audit+' '+(spec.reviewer||'')
   if(spec.evidence_from)return '证据图谱 · 来自 #'+spec.evidence_from+' · '+spec.model
   if(spec.evidence)return '证据图谱'
@@ -74,7 +76,7 @@ $('watch').onclick=()=>run(async()=>{
   await refresh(job?.id)
 })
 $('versions').onchange=()=>run(()=>refresh(Number($('versions').value),true))
-async function refresh(id,fill=false){
+async function refresh(id,fill=false,poll=false){
   clearTimeout(timer)
   const data=await api('/research/jobs')
   model=data.model;watch=data.watch;reviewer=data.reviewer;reviewers=data.reviewers||[reviewer]
@@ -95,16 +97,19 @@ async function refresh(id,fill=false){
   }
   id=id||data.jobs[0].id
   $('versions').value=id
+  const previous=job
   job=await api('/research/jobs/'+id)
   if(fill)for(const k of ['question','query','limit'])$(k).value=job.spec[k]??(k==='limit'?8:'')
   $('report').hidden=!job.result
   const progress=job.status==='queued'?'排队中':job.status==='running'?'正在处理':''
   $('status').textContent=job.error||(job.stale?'当前课题已变化，下方为历史快照。':progress?'#'+id+' '+jobLabel(job.spec)+' · '+progress+'，可离开页面后从历史记录查看。':busy?'课题有任务处理中。':'')
-  if(busy)timer=setTimeout(()=>run(()=>refresh(id)),2500)
+  if(busy)timer=setTimeout(()=>run(()=>refresh(id,false,true)),2500)
+  // An unrelated job can finish while the reader is verifying this snapshot.
+  if(poll&&job.status==='done'&&previous?.id===job.id&&previous.status==='done'&&view==='复核')return
   if(!job.result){
-    const source=job.spec.audit||job.spec.evidence_from
+    const source=job.spec.audit||job.spec.fulltext_from||job.spec.evidence_from
     if(job.error&&source){
-      const label=job.spec.audit&&job.spec.evidence?'返回证据图谱 #':'返回原稿 #'
+      const label=job.spec.fulltext_from||(job.spec.audit&&job.spec.evidence)?'返回证据图谱 #':'返回原稿 #'
       el($('status'),'button',label+source).onclick=()=>run(()=>refresh(source,true))
     }
     return
@@ -130,8 +135,10 @@ function render(){
   const d=job.result,g=d.graph,box=$('content')
   box.replaceChildren()
   $('tabs').replaceChildren()
-  for(const name of [d.knowledge?'证据图谱':'综述','脉络','主动学习','复核']){
-    const b=el($('tabs'),'button',name,view===name?'active':'')
+  const firstTab=d.knowledge?'证据图谱':'综述'
+  for(const name of [firstTab,'脉络','主动学习','复核']){
+    const label=name===firstTab&&d.knowledge?.fulltext?'全文增强图谱':name
+    const b=el($('tabs'),'button',label,view===name?'active':'')
     b.onclick=()=>{view=name;render()}
   }
   if(d.retrieval){
@@ -233,6 +240,7 @@ function render(){
       a.href=url('/')+'&pmid='+q.pmid+'&queue='+job.id
     }
   }else if(view==='复核'){
+    verifyControls(box,job)
     el(box,'h2','证据更新')
     if(d.baseline)el(box,'button','查看基准版本 #'+d.baseline).onclick=()=>run(()=>refresh(d.baseline,true))
     if(!d.alerts.length)el(box,'p','没有触发来源变更或关联新文献的提示。未触发也不能排除存在新证据。')
@@ -311,4 +319,64 @@ function graph(box,g,nodes){
     }
   }
 }
+// Re-fetch only on request. Results are scoped to the selected immutable job.
+const checks=new Map()
+function verifyControls(box,task){
+  const data=task.result
+  const bank=(data.knowledge||data).evidence
+  if(!bank||!Object.keys(bank).length)return
+  const names={
+    record_missing:'PubMed 未返回记录',retracted:'有撤稿标记',body_unavailable:'正文无法核验',
+    anchor_missing:'未定位原句',quote_changed:'原句文字有变化',context_changed:'位置、上下文或许可有变化',
+    source_changed:'来源指纹或标题有变化'
+  }
+  const panel=el(box,'section','')
+  el(panel,'h2','重新核对引用原句')
+  const actions=el(panel,'div','','kg-tools')
+  const button=el(actions,'button','联网核验原句')
+  el(actions,'small','将编号发送至 PubMed，正文引用还会查询 Europe PMC 和 PMC。无需调用模型，不修改课题。')
+  const status=el(panel,'div','')
+  status.setAttribute('role','status')
+  function show(result){
+    status.replaceChildren()
+    const warnings=Object.entries(result.publication_flags)
+    const count=Object.keys(result.refs).length
+    const matched=result.counts.match||0
+    const summary=el(status,'div','',result.all_matched&&!warnings.length?'audit':'audit check')
+    el(summary,'b',matched+' / '+count+' 条原句与当前来源一致 · '+result.cited_papers+' 篇论文')
+    el(summary,'div','其中正文 '+result.body_quotes+' 条 · '+new Date(result.checked_at).toLocaleString())
+    el(summary,'div','仅比对原句、位置、上下文及来源信息。引文能否支持结论仍需审阅。')
+    for(const [pmid,flags] of warnings)link(el(summary,'p',flags+' · '),pmid)
+    for(const [ref,item] of Object.entries(result.refs)){
+      if(item.status==='match')continue
+      const entry=el(summary,'details','')
+      el(entry,'summary',ref+' · '+(names[item.status]||item.status))
+      el(entry,'blockquote',bank[ref].quote)
+      el(entry,'p','引用位置　'+item.uses.join(' · '))
+      link(entry,bank[ref].pmid)
+      if(bank[ref].pmcid)pmcLink(entry,bank[ref])
+    }
+    const save=el(summary,'button','下载核验记录 JSON ↓')
+    save.onclick=()=>{
+      const a=document.createElement('a')
+      a.href=URL.createObjectURL(new Blob([JSON.stringify(result)],{type:'application/json'}))
+      a.download='source-check-'+task.id+'.json'
+      a.click()
+      setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+    }
+  }
+  if(checks.has(task.id))show(checks.get(task.id))
+  button.onclick=async()=>{
+    button.disabled=true
+    checks.delete(task.id)
+    status.textContent='正在获取公开记录并核对引用…'
+    try{
+      const result=await api('/research/jobs/'+task.id+'/verify',{})
+      checks.set(task.id,result)
+      show(result)
+    }catch(error){status.textContent=error.message}
+    finally{button.disabled=false}
+  }
+}
+
 run(()=>refresh(Number(params.get('job')),true))
