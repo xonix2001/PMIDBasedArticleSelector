@@ -115,6 +115,15 @@ def parse(xml):
                 (a.get("Label") + " · " if a.get("Label") else "") + text(a)
                 for a in article.findall("Abstract/AbstractText")
             ),
+            "refs": list(
+                dict.fromkeys(
+                    a.text
+                    for a in node.findall(
+                        "PubmedData/ReferenceList//ArticleId[@IdType='pubmed']"
+                    )
+                    if a.text and a.text.isdigit()
+                )
+            ),
             "types": " · ".join(types),
             "flags": " · ".join(flags),
         }

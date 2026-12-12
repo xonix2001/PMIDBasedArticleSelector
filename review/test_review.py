@@ -73,7 +73,7 @@ class TestReview(unittest.TestCase):
     @patch("app.requests.post")
     def test_translation(self, post):
         self.ingest()
-        post.return_value.json.return_value = {
+        post.return_value.__enter__.return_value.json.return_value = {
             "choices": [{"message": {"content": "译文"}}]
         }
         self.assertTrue(self.client.post("/translate/12/zh", json={}).json["ok"])

@@ -9,6 +9,8 @@ from xml.etree.ElementTree import ParseError
 import openpyxl
 import pubmed
 import requests
+import research
+import synthesis
 from flask import Flask, abort, g, request, send_file
 from openpyxl.styles import Alignment, Font, PatternFill
 
@@ -118,6 +120,10 @@ def ingest():
         return {"error": "PubMed 请求或解析失败，未写入本批，请稍后重试"}, 502
     except ValueError as exc:
         return {"error": str(exc)}, 400
+    return persist_import(mode, query, ids, total, records)
+
+
+def persist_import(mode, query, ids, total, records):
     stamp = now()
     added, changed = 0, []
     missing = [k for k in ids if k not in records]
@@ -137,7 +143,7 @@ def ingest():
                 added += 1
             else:
                 previous = json.loads(old[0])
-                if previous != data:
+                if {"refs": [], **previous} != data:
                     changed.append(k)
                 if any(previous[k] != data[k] for k in ("title", "abstract")):
                     conn.execute(
@@ -234,29 +240,9 @@ def translate(pmid, lang):
         },
         {"role": "user", "content": paper["title"] + "\n\n" + paper["abstract"]},
     ]
-    url = os.getenv("REVIEW_BASE_URL", "http://127.0.0.1:11434/v1").rstrip("/")
-    token = os.getenv("REVIEW_API_KEY")
     try:
-        response = requests.post(
-            url + "/chat/completions",
-            timeout=(5, 120),
-            allow_redirects=False,
-            headers={"Authorization": "Bearer " + token} if token else {},
-            json={"model": model, "messages": messages},
-        )
-        response.raise_for_status()
-        answer = response.json()["choices"][0]
-        translated = answer["message"]["content"].strip()
-        if not translated or answer.get("finish_reason") == "length":
-            raise ValueError()
-    except (
-        requests.RequestException,
-        ValueError,
-        KeyError,
-        TypeError,
-        IndexError,
-        AttributeError,
-    ):
+        translated = synthesis.invoke(messages)
+    except ValueError:
         return {"error": "翻译未完成，请检查服务和模型配置"}, 502
     with db() as conn:
         if not conn.execute(
@@ -345,5 +331,8 @@ def export():
     return send_file(output, as_attachment=True, download_name="review.xlsx")
 
 
+research.register(app, db, papers, persist_import, now)
+
 if __name__ == "__main__":
+    research.start(app, db)
     app.run(host="127.0.0.1", port=5186)

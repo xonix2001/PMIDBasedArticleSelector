@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>研究工作流 · PMID Review</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/research.css">
+<header><nav><strong>◩　PMID Review</strong><span id="name"></span><a id="back">返回筛选 ↗</a></nav></header>
+<main>
+<section class="row"><h1>研究工作流</h1><select id="versions" aria-label="任务历史"></select></section>
+<section class="box">
+<label>研究问题<input id="question" maxlength="600" placeholder="用英文关键词或问题描述研究对象与结局，方便匹配英文摘要"></label>
+<label>PubMed 检索式<input id="query" maxlength="1500" placeholder="留空使用本地课题，填写后先更新文献"></label>
+<div class="row">
+<label>模型阅读上限 <input type="number" min="1" max="24" value="8" id="limit"></label>
+<div class="actions"><button id="map">更新图谱与队列</button><button id="generate" class="primary">生成 AI 综述</button></div>
+</div>
+<small id="model"></small>
+<div class="actions"><button id="watch">每日监测</button><span id="schedule"></span></div>
+</section>
+<p id="status" role="status"></p>
+<section id="report" hidden>
+<div id="stats"></div>
+<div class="row"><div id="tabs"></div><a id="download" download="research.json">下载任务 JSON ↓</a></div>
+<section class="box" id="content"></section>
+</section>
+</main>
+<script src="/static/research.js"></script>
+</html>

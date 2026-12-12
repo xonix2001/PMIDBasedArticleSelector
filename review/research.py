@@ -1,0 +1,298 @@
+"""Single-process durable queue. Public web files have no connection to this API."""
+
+import json
+import os
+import threading
+import time
+from xml.etree.ElementTree import ParseError
+
+import pubmed
+import requests
+from flask import abort, g, request
+from network import digest, fingerprints, network
+from synthesis import SYSTEM, changes, synthesize
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs(
+ id INTEGER PRIMARY KEY, project TEXT NOT NULL, created TEXT, finished TEXT,
+ status TEXT, spec TEXT, result TEXT, error TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS one_active ON jobs(project) WHERE status IN ('queued','running');
+CREATE TABLE IF NOT EXISTS watches(project TEXT PRIMARY KEY,spec TEXT,due REAL);
+"""
+wake = threading.Event()
+
+
+def setup(conn):
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def clean(body):
+    if not isinstance(body, dict):
+        raise ValueError()  # noqa: TRY004
+    question = body.get("question", "")
+    query = body.get("query", "")
+    limit = body.get("limit", 8)
+    ai = body.get("ai", False)
+    if not (
+        isinstance(question, str)
+        and len(question) <= 600
+        and isinstance(query, str)
+        and len(query) <= 1500
+        and type(limit) is int
+        and 1 <= limit <= 24
+        and type(ai) is bool
+    ):
+        raise ValueError()
+    if ai and (not question.strip() or not os.getenv("REVIEW_MODEL")):
+        raise ValueError()
+    return {
+        "question": question.strip(),
+        "query": query.strip(),
+        "limit": limit,
+        "ai": ai,
+    }
+
+
+def enqueue(conn, project, spec, stamp):
+    with conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO jobs(project,created,status,spec) VALUES(?,?,'queued',?)",
+            (project, stamp, json.dumps(spec, ensure_ascii=False)),
+        )
+    if cur.rowcount:
+        wake.set()
+        return cur.lastrowid
+    return None
+
+
+def previous(conn, project, question, ai=False):
+    for r in conn.execute(
+        "SELECT id,spec,result FROM jobs WHERE project=? AND status='done' ORDER BY id DESC",
+        (project,),
+    ):
+        spec = json.loads(r["spec"])
+        if spec["question"] == question and (not ai or spec["ai"]):
+            return {"id": r["id"], **json.loads(r["result"])}
+    return {}
+
+
+def execute(conn, spec, get_papers, save):
+    query = spec["query"]
+    question = spec["question"]
+    last = previous(conn, g.project, question)
+    old = previous(conn, g.project, question, True)
+    retrieval = None
+    missing_sources = set()
+    if query:
+        ids, total = pubmed.search(query)
+        # Older sources can fall outside the newest 500 PubMed results.
+        sources = {e["pmid"] for e in old.get("evidence", {}).values()}
+        extra = sorted(sources - set(ids))
+        data = pubmed.fetch(ids + extra)
+        missing_sources = sources - set(data)
+        saved = save(
+            "PubMed", query, ids, total, {i: data[i] for i in ids if i in data}
+        )
+        if extra:
+            save(
+                "PMID",
+                " ".join(extra),
+                extra,
+                len(extra),
+                {i: data[i] for i in extra if i in data},
+            )
+        retrieval = {
+            "total": total,
+            "requested": len(ids),
+            "ids": ids,
+            "rechecked": extra,
+            "missing_sources": sorted(missing_sources),
+            "missing": [k for k in ids if k not in data],
+            **saved,
+        }
+    rows = get_papers()
+    if not rows:
+        raise ValueError("课题中没有文献，请先导入或填写检索式")
+    graph = network(rows, question)
+    stamps = fingerprints(rows)
+    comparison = old or last
+    delta = changes(comparison, stamps, graph, missing_sources)
+    diff = changes(last, stamps, graph)
+    report = {
+        "graph": graph,
+        "fingerprints": stamps,
+        "retrieval": retrieval,
+        "previous": last.get("id"),
+        "added": diff["added"],
+        "changed": diff["changed"],
+        "baseline": comparison.get("id"),
+        "alerts": delta["alerts"],
+    }
+    if spec["ai"]:
+        if missing_sources:
+            raise ValueError("旧证据来源未返回，暂停生成。请运行图谱任务核查后再试。")
+        if (
+            old
+            and old["fingerprints"] == stamps
+            and old["model"] == os.getenv("REVIEW_MODEL")
+            and old["limit"] == spec["limit"]
+            and old["prompt_hash"] == digest(SYSTEM)
+        ):
+            report.update(
+                {
+                    k: old[k]
+                    for k in (
+                        "claims",
+                        "evidence",
+                        "sample",
+                        "model",
+                        "prompt_hash",
+                        "eligible",
+                    )
+                }
+            )
+            report["reused"] = old["id"]
+        else:
+            report.update(synthesize(rows, graph, question, spec["limit"], delta))
+        report["limit"] = spec["limit"]
+        report["contrasts"] = [
+            {
+                "claim": n,
+                "pmids": sorted({report["evidence"][key]["pmid"] for key in c["refs"]}),
+            }
+            for n, c in enumerate(report["claims"])
+            if c["kind"] == "分歧"
+        ]
+    return report
+
+
+def register(app, db, get_papers, save, now):
+    @app.route("/research/jobs", methods=["GET", "POST"])
+    def jobs():
+        conn = setup(db())
+        if request.method == "POST":
+            try:
+                spec = clean(request.get_json())
+            except ValueError:
+                return {"error": "请检查问题、模型、检索式和样本上限（1–24）"}, 400
+            jid = enqueue(conn, g.project, spec, now())
+            if not jid:
+                return {"error": "该课题已有进行中的任务"}, 409
+            return {"id": jid}, 202
+        records = conn.execute(
+            "SELECT id,created,finished,status,spec,error FROM jobs WHERE project=? ORDER BY id DESC LIMIT 100",
+            (g.project,),
+        )
+        sub = conn.execute(
+            "SELECT spec,due FROM watches WHERE project=?", (g.project,)
+        ).fetchone()
+        return {
+            "jobs": [{**dict(r), "spec": json.loads(r["spec"])} for r in records],
+            "watch": {"spec": json.loads(sub["spec"]), "due": sub["due"]}
+            if sub
+            else None,
+            "model": os.getenv("REVIEW_MODEL"),
+        }
+
+    @app.get("/research/jobs/<int:jid>")
+    def job(jid):
+        row = (
+            setup(db())
+            .execute("SELECT * FROM jobs WHERE project=? AND id=?", (g.project, jid))
+            .fetchone()
+        )
+        if not row:
+            abort(404)
+        result = json.loads(row["result"]) if row["result"] else None
+        return {
+            **dict(row),
+            "spec": json.loads(row["spec"]),
+            "result": result,
+            "stale": bool(
+                result and fingerprints(get_papers()) != result["fingerprints"]
+            ),
+        }
+
+    @app.post("/research/watch")
+    def watch():
+        body = request.get_json()
+        if not isinstance(body, dict):
+            abort(400)
+        conn = setup(db())
+        with conn:
+            if body.get("enabled") is False:
+                conn.execute("DELETE FROM watches WHERE project=?", (g.project,))
+                return {"enabled": False}
+            try:
+                spec = clean(body)
+                if not spec["query"] or body.get("enabled") is not True:
+                    raise ValueError()
+            except ValueError:
+                return {"error": "持续监测需要有效的 PubMed 检索式"}, 400
+            conn.execute(
+                "INSERT OR REPLACE INTO watches VALUES(?,?,?)",
+                (g.project, json.dumps(spec, ensure_ascii=False), time.time() + 86400),
+            )
+        return {"enabled": True}
+
+    def step(conn):
+        for r in conn.execute(
+            "SELECT * FROM watches WHERE due<=?", (time.time(),)
+        ).fetchall():
+            if enqueue(conn, r["project"], json.loads(r["spec"]), now()):
+                with conn:
+                    conn.execute(
+                        "UPDATE watches SET due=? WHERE project=? AND due=?",
+                        (time.time() + 86400, r["project"], r["due"]),
+                    )
+        with conn:
+            row = conn.execute(
+                "UPDATE jobs SET status='running' WHERE id=(SELECT min(id) FROM jobs WHERE status='queued') RETURNING *"
+            ).fetchone()
+        if not row:
+            return False
+        g.project = row["project"]
+        error = None
+        result = None
+        try:
+            result = json.dumps(
+                execute(conn, json.loads(row["spec"]), get_papers, save),
+                ensure_ascii=False,
+            )
+        except (requests.RequestException, ParseError, KeyError):
+            error = "文献接口或数据解析失败，请重试"
+        except ValueError as exc:
+            error = str(exc)[:200]
+        except Exception as exc:  # noqa: BLE001 - contain failures at the worker boundary
+            error = "任务失败：" + type(exc).__name__
+        with conn:
+            conn.execute(
+                "UPDATE jobs SET finished=?,status=?,error=?,result=? WHERE id=?",
+                (now(), "failed" if error else "done", error, result, row["id"]),
+            )
+        return True
+
+    app.extensions["research_step"] = step
+
+
+def start(app, db):
+    with app.app_context():
+        conn = setup(db())
+        with conn:
+            conn.execute(
+                "UPDATE jobs SET status='failed',error='进程曾中断，请检查后重试' WHERE status='running'"
+            )
+
+    def loop():
+        while True:
+            try:
+                with app.app_context():
+                    if app.extensions["research_step"](db()):
+                        continue
+            except Exception as exc:  # noqa: BLE001 - contain failures at the worker boundary
+                app.logger.error("worker: %s", type(exc).__name__)
+            wake.wait(30)
+            wake.clear()
+
+    threading.Thread(target=loop, daemon=True, name="research").start()

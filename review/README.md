@@ -31,3 +31,46 @@ uv pip install -r review/requirements.txt
 下一步可用已完成人工筛选的多个课题做盲测。冻结每个课题的候选集、历史引用快照和人工纳入名单，按课题划分开发集与验证集。固定阅读预算，比较按日期、按被引数、按研究问题相关性排序的纳入召回率，逐篇检查漏掉的关键研究。没有历史引用快照时需标注使用当前数据造成的时间偏差。排序仅调整阅读顺序。
 
 离线测试运行 `.venv/bin/python -m unittest discover -s review`。接口依据见 [NCBI E-utilities](https://www.ncbi.nlm.nih.gov/books/NBK25499/) 和 [PubMed Help](https://pubmed.ncbi.nlm.nih.gov/help/)。
+
+## Agent 研究工作流
+
+在本地工作台选择「研究工作流」。每个任务先按可选检索式更新当前课题，再使用整个课题建立图谱和初筛队列。研究范围不同请分开建课题。原有课题首次使用请重新检索或重新导入 PMID，以补充参考文献数据。仅使用本地课题时不会联网更新来源。
+
+### 供程序调用
+
+服务运行后，从仓库根目录执行以下命令。标准输出为 JSON，任务跨页面保存。调用方等待超时不取消任务，按返回的编号继续读取。
+
+```bash
+.venv/bin/python review/agent.py Sleep --query 'sleep[Title] AND memory[Title] AND 2024[dp]' --question 'targeted memory reactivation during sleep'
+.venv/bin/python review/agent.py Sleep --question 'targeted memory reactivation during sleep' --limit 8 --ai > report.json
+.venv/bin/python review/agent.py Sleep --list
+.venv/bin/python review/agent.py Sleep --job 1
+```
+
+本机 HTTP 接口使用 `?project=Sleep` 指定课题，POST 使用 JSON。仅将端口 5186 暴露给可信本机进程。单进程串行处理，同一课题同时只能有一个待执行或执行中的任务。进程重启后会将未完成的运行标记为失败，已排队任务会继续处理。运行依赖 SQLite 3.35 或以上。
+
+| 方法和路径 | 用途 |
+|---|---|
+| POST /research/jobs | 提交 `{"query":"sleep[Title]","question":"sleep quality","ai":false,"limit":8}`，返回 202 和 id。空 query 使用当前课题 |
+| GET /research/jobs | 最近 100 次任务和当前订阅 |
+| GET /research/jobs/1 | 读取状态、输入、结果与 stale 标志。状态为 queued、running、done 或 failed |
+| POST /research/watch | 同任务参数加 enabled。每个课题一个订阅，enabled 为 false 时取消 |
+| POST /decision/123 | 为 PMID 123 提交 `{"decision":"纳入","note":"符合标准"}`。这会影响下一轮排序 |
+
+### AI 与监测
+
+设置 REVIEW_BASE_URL、REVIEW_MODEL，按需将 REVIEW_API_KEY 注入进程。默认走 Chat Completions，设置 REVIEW_PROTOCOL=responses 使用流式 Responses。模型服务需要支持相应接口。任务会发送研究问题、选中文献的标题、年份、出版提示和摘要句段，模型调用可能计费。不要把密钥写进仓库、报告或命令行参数。
+
+```bash
+.venv/bin/python review/agent.py Sleep --watch --query 'sleep[Title] AND memory[Title] AND 2024[dp]' --question 'targeted memory reactivation during sleep'
+.venv/bin/python review/agent.py Sleep --stop-watch
+```
+
+启用后约 24 小时运行首次检查，服务停止期间不执行。页面开启的监测只更新图谱与提示。命令行显式加 `--watch --ai` 才会订阅模型综述，可能持续产生费用。问题文本须保持一致才能关联同一课题中的历史综述。模型、提示词、文献指纹和样本上限未变化时复用旧结果。原始检索每次最多 500 篇，会额外回查上版结论引用的旧 PMID。复核标签来自来源变更、原记录缺失或与新增文献的图谱关联。旧来源未返回时 AI 任务失败，此时运行相同条件的非 AI 任务查看缺失清单。导入先于模型调用，模型失败不会回滚已导入的文献。
+
+### 解释结果
+
+- **队列**。标题和摘要经 TF-IDF 向量化，初期按英文研究问题匹配。纳入、排除各至少 2 篇后，按当前课题标签训练逻辑回归，每五个待筛位置分配三个高分、一个接近分类边界及一个较少见主题。标签变化后重新运行图谱。未做独立召回率验证，不自动排除低分论文。
+- **图谱**。K-means 给出主题关键词。citation 来自 PubMed XML 的参考 PMID，similarity 是每篇最近邻中余弦相似度至少 0.12 的无向关系。主题编号在不同版本之间可能变化。共同参考文献按当前课题内引用次数排列，不能据此判定研究质量。
+- **范围**。每轮最多选择 1–24 篇有效摘要，先考虑新增和变化，再考虑人工纳入和待筛顺序。排除项、已标识撤稿及无摘要论文不参与综合。单轮抽样可能漏掉重要文献，不能替代全面的系统综述。
+- **证据**。claims 中的 refs 对应 evidence，键为 PMID、摘要段号和句号序号。context 为按 PubMed AbstractText 构造的摘要段，start 与 end 是段内 Unicode 字符偏移，末位不包含。程序检查引用存在以及分歧是否涉及至少两篇不同论文。语义支持、样本可比性、结论有效性仍需核查。输出保存在本地数据库，公开分享前请检查摘要使用权和课题隐私。

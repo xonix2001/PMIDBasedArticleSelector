@@ -12,6 +12,8 @@ Files and notes are processed in the current tab. No automatic backup. File size
 
 ## Local edition
 
+Use the [research worker and Agent API](review/README.md) for screening prioritization, topic timelines, citation graphs, scheduled updates and optional model synthesis with passage-level links to PubMed abstracts.
+
 The local workspace supports PubMed searches, PMID lists, project history, publication alerts, Crossref counts, optional translation and Excel export. It does not sync with the browser edition. Use Python 3.11+ and uv in the repository root.
 
 ```bash

@@ -2,8 +2,10 @@ const $ = id => document.getElementById(id)
 const project = new URLSearchParams(location.search).get('project') || '默认课题'
 const url = path => path + '?project=' + encodeURIComponent(project)
 const states = ['待筛','纳入','待定','排除']
-let model, papers = [], selected, tab = '全部', changes = [], busy = false
+let model, papers = [], selected=new URLSearchParams(location.search).get('pmid'), tab = '全部', changes = [], busy = false
 const drafts = new Map()
+const queueId=Number(new URLSearchParams(location.search).get('queue'))
+let queueRank
 function add(parent, tag, label, cls='') {
   const el = document.createElement(tag)
   el.textContent = label
@@ -41,6 +43,7 @@ function modeHint(){
 }
 $('mode').onchange = modeHint
 $('example').onclick = ()=> $('query').value = $('mode').value === 'PMID' ? '31452104, 31437182' : 'sleep[Title] AND memory[Title]'
+$('research').href = url('/static/research.html')
 $('export').href = url('/export')
 $('create').onclick = ()=>{
   const name = prompt('课题名称，首次导入后保存')?.trim()
@@ -59,6 +62,15 @@ async function load() {
   const data = await api('/state')
   model = data.model
   papers = data.papers
+  if(queueId){
+    if(!queueRank){
+      const snapshot=await api('/research/jobs/'+queueId)
+      queueRank=new Map(snapshot.result.graph.queue.map((q,i)=>[q.pmid,i]))
+      $('research').href+='&job='+queueId
+      $('research').textContent='按队列 #'+queueId+' 筛选 · 返回研究工作流 ↗'
+    }
+    papers.sort((a,b)=>(queueRank.get(a.pmid)??Infinity)-(queueRank.get(b.pmid)??Infinity))
+  }
   $('projects').replaceChildren()
   for(const name of new Set([project,...data.projects])) add($('projects'),'option',name)
   changes = data.runs[0]?.changed.split(' ') || []
