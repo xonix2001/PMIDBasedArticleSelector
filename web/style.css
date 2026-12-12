@@ -46,3 +46,11 @@ button{padding:9px 11px}
 #tabs{gap:5px}
 article{padding:16px}
 }
+.case{display:block;max-width:800px}
+.case dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}
+.case dl div,.case details{background:white;border:1px solid #dce5dd;border-radius:14px;padding:16px}
+.case dt{font-size:14px}
+.case dd{margin:0;font-size:28px;font-weight:700}
+.case summary{cursor:pointer;font-weight:600}
+.case h2{margin-top:36px}
+.case .buttons{margin-top:36px;justify-content:space-between}

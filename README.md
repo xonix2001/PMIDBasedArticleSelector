@@ -1,6 +1,6 @@
 # PMID Review
 
-[在线筛选](https://pmid.modelgate.website/) · [本地工作台](review/README.md) · [MCP 接入](review/MCP.md) · [English](README_EN.md)
+[在线筛选](https://pmid.modelgate.website/) · [证据复审演示](https://pmid.modelgate.website/workflow.html) · [本地工作台](review/README.md) · [MCP 接入](review/MCP.md) · [English](README_EN.md)
 
 把 PubMed 文献整理成一份可以复查的筛选清单。逐篇阅读标题和摘要，选择纳入、待定或排除，并记录决定的理由。
 
@@ -43,3 +43,9 @@ uv pip install -r review/requirements.txt
 - [3.1](3.1/README.md) 为旧版 WebUI，1.0 至 2.1 为早期实现，4.0 为独立实验脚本。
 
 [MIT License](LICENSE)
+
+## 发布静态演示站
+
+在仓库根目录运行 `bash tools/build-demo.sh`，从当前提交生成 `dist/`。目标目录需为空，也可传入新的输出目录。发布目录中的 HTML、CSS、JS 与本地工作台源码 ZIP 可独立托管。GitHub Actions 在主分支及其 PR 上运行离线测试并打包站点。在线演示不连接本机数据库或模型。
+
+[睡眠与记忆案例](https://pmid.modelgate.website/workflow.html)展示一次补检和复审的结果。点击引文可到原始论文核对。需要实际运行时，请下载本地版并按 `review/README.md` 配置。

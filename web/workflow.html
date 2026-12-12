@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>睡眠与记忆 · 证据复审案例 | PMID Review</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><nav><b><i>◫</i> PMID Review</b><a href="./">返回初筛 ↗</a></nav></header>
+<main class="case">
+<small>研究工作流　 /　 睡眠与记忆</small>
+<h1>引文都能找到，<br>结论就站得住吗？</h1>
+<p>一次关于睡眠与目标记忆再激活的复审，展示了从初稿到核对原文的过程。以下是一次运行的静态摘要，不会调用模型。</p>
+<dl>
+<div><dt>补检命中</dt><dd>141</dd></div>
+<div><dt>新读摘要</dt><dd>6</dd></div>
+<div><dt>引文匹配</dt><dd>12 / 12</dd></div>
+<div><dt>待复核结论</dt><dd>1</dd></div>
+</dl>
+<h2>01　先拆开一句话</h2>
+<p>初稿把两项实验合写在一起。物体类别研究关注不同特征的记忆，场景研究则区分物体与背景。审核时需要逐项确认实验条件和结果，不能用一篇论文替另一篇补证。</p>
+<details open><summary>查看第一处争议　·　实验发生在何时？</summary>
+<p>初稿使用了“睡眠再激活”。复审模型判断，指定的两处引文没有明确交代再激活的时间。即使论文标题提到睡眠，也应回到方法段核对提示时点，再决定是否保留限定语。</p>
+<a href="https://pubmed.ncbi.nlm.nih.gov/38604779/">核对物体类别研究 · PMID 38604779 ↗</a></details>
+<h2>02　补查原文和新研究</h2>
+<p>工作流对照原段落的上下文，为场景研究补入相邻证据。同时，PubMed 补检命中 141 条，本轮限读 6 篇摘要，未新增引用论文。其余命中仍未逐一评估。</p>
+<details><summary>查看补引位置　·　场景研究</summary>
+<p>在本次解析的正文中，从第 34 段第 1 句扩展至第 2 句。定位编号属于本次解析，出版社页面可能采用不同的分段方式。</p>
+<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11140657/">打开 PMC 全文 · PMID 38769012 ↗</a></details>
+<h2>03　把文本核验与结论复审分开</h2>
+<p>12 处引文均能匹配保存的来源文本，仍有 1 条结论未通过复审。一轮补检达到上限后，系统保留待核实的改写建议，交给读者判断。</p>
+<p class="muted">本例仅展示一次运行，不能用来估计模型准确率或综述覆盖率。</p>
+<div class="buttons"><a href="https://github.com/xonix2001/PMIDBasedArticleSelector/tree/main/review#自主补检与复审">查看工作流源码与说明 ↗</a><a href="PMID-Review.zip" download>下载本地版 ZIP ↓</a></div>
+</main>
+</body></html>

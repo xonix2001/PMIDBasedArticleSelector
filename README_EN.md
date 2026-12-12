@@ -1,6 +1,6 @@
 # PMID Review
 
-[Browser app](https://pmid.modelgate.website/) · [中文](README.md)
+[Browser app](https://pmid.modelgate.website/) · [Evidence review demo (Chinese)](https://pmid.modelgate.website/workflow.html) · [Research workflow](review/README.md) · [MCP](review/MCP.md) · [中文](README.md)
 
 Screen PubMed titles and abstracts, record decisions and reasons, and export the results for review.
 
